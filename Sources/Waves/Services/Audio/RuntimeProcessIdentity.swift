@@ -177,7 +177,7 @@ enum RuntimeProcessIdentity {
 
   private static func canonicalOuterBundlePath(forExecutablePath path: String) -> String? {
     guard let bundlePath = AppDiscoveryPolicy.topLevelAppBundlePath(forExecutablePath: path) else {
-      return nil
+      return SafariAudioHelper.bundlePath(for: path)
     }
     return canonicalPath(bundlePath)
   }

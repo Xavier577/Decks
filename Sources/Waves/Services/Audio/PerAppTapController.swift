@@ -87,6 +87,15 @@ final class PerAppTapController: @unchecked Sendable {
   /// first. Accessed only on `callbackQueue`, like the gain itself.
   private var equalizerHeadroomReleaseGeneration: UInt64 = 0
   private var adaptiveGain: Float
+  private var deckGain: Float = 1
+
+  func setDeckGain(_ gain: Float) {
+    guard gain.isFinite else { return }
+    let safe = min(1, max(0, gain))
+    callbackQueue.async { [weak self] in
+      self?.deckGain = safe
+    }
+  }
   /// The gains the previous render callback ended on. Each callback ramps from
   /// these to the current targets so no change lands as a step. Touched only
   /// by the render callback, which runs on `callbackQueue`.
@@ -1221,7 +1230,7 @@ final class PerAppTapController: @unchecked Sendable {
     let muteStart = renderedMuteGain
     let muteEnd = isMuted ? max(0, muteStart - muteStep) : min(1, muteStart + muteStep)
     let levelStart = renderedLevelGain
-    let requestedLevel = state.volume * state.volumeBoost * adaptiveGain
+    let requestedLevel = state.volume * state.volumeBoost * adaptiveGain * deckGain
     // Volume and boost are sanitized on write; this keeps a bad value from
     // ever reaching the samples as a NaN or a jump. While a mute is still
     // fading, the level may fall but not rise, so the fade only goes down.

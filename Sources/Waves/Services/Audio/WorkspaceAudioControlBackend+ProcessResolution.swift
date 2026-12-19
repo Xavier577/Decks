@@ -44,20 +44,17 @@ extension WorkspaceAudioControlBackend {
     // Include audible helpers that do not appear in NSWorkspace, such as a
     // Chromium Audio Service. Executable containment is only a prefilter. The
     // signed runtime family check below remains the authority boundary.
-    for pid in cachedAudibleProcesses().pids
-    where
-      executableForPID(pid, belongsToAppBundleAt: targetIdentity.outerBundlePath)
-    {
+    let audible = cachedAudibleProcesses()
+    for pid in audible.pids where executableForPID(pid, belongsToAppBundleAt: targetIdentity.outerBundlePath) {
       candidatePIDs.insert(pid)
     }
+    candidatePIDs.formUnion(audible.safariHelpers[targetIdentity.lifetime] ?? [])
 
     var processByObjectID: [AudioObjectID: ResolvedProcessObject] = [:]
     for pid in candidatePIDs.sorted() {
       guard let candidateIdentity = runtimeIdentityProvider(pid),
-        AppDiscoveryPolicy.runtimeFamilyMatches(
-          target: targetIdentity,
-          candidate: candidateIdentity
-        ),
+        AppDiscoveryPolicy.runtimeFamilyMatches(target: targetIdentity, candidate: candidateIdentity)
+          || SafariAudioHelper.matches(target: targetIdentity, helper: candidateIdentity),
         let processObjectID = try? translateProcessObject(forPID: pid),
         processObjectID != .unknown
       else {
@@ -125,10 +122,8 @@ extension WorkspaceAudioControlBackend {
     for process in processTarget.processes {
       guard let storedIdentity = process.runtimeIdentity,
         liveRuntimeIdentityProvider(storedIdentity.lifetime.pid) == storedIdentity,
-        AppDiscoveryPolicy.runtimeFamilyMatches(
-          target: targetIdentity,
-          candidate: storedIdentity
-        ),
+        AppDiscoveryPolicy.runtimeFamilyMatches(target: targetIdentity, candidate: storedIdentity)
+          || SafariAudioHelper.matches(target: targetIdentity, helper: storedIdentity),
         let currentObjectID = try translateProcessObject(forPID: storedIdentity.lifetime.pid),
         currentObjectID == process.id
       else {
@@ -232,6 +227,7 @@ extension WorkspaceAudioControlBackend {
   struct AudibleProcessIndex: Sendable {
     var pids: Set<pid_t> = []
     var parentBundlePaths: Set<String> = []
+    var safariHelpers: [AppProcessLifetimeIdentity: Set<pid_t>] = [:]
   }
 
   /// The audible-process index, reused from the cache when fresh enough. Pass a
@@ -325,10 +321,17 @@ extension WorkspaceAudioControlBackend {
       guard let pid = readProcessPID(processObjectID, stale: &stale) else { continue }
       index.pids.insert(pid)
       // Attribute helper/utility audio (browsers, Electron) to the parent app.
-      if let executablePath = executablePath(forPID: pid),
-        let parentBundlePath = AppDiscoveryPolicy.topLevelAppBundlePath(forExecutablePath: executablePath)
+      guard let path = executablePath(forPID: pid) else { continue }
+      if let parent = AppDiscoveryPolicy.topLevelAppBundlePath(forExecutablePath: path) {
+        index.parentBundlePaths.insert(parent)
+      } else if SafariAudioHelper.bundlePath(for: path) != nil,
+        let helper = runtimeIdentityProvider(pid),
+        let ownerPID = SafariAudioHelper.owner(of: helper),
+        let owner = runtimeIdentityProvider(ownerPID),
+        SafariAudioHelper.matches(target: owner, helper: helper)
       {
-        index.parentBundlePaths.insert(parentBundlePath)
+        index.safariHelpers[owner.lifetime, default: []].insert(pid)
+        index.parentBundlePaths.insert(owner.outerBundlePath)
       }
     }
     if !stale.isEmpty {
