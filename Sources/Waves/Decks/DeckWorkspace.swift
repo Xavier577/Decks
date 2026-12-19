@@ -23,9 +23,12 @@ struct DeckWorkspace: View {
           .padding(.horizontal, 7).padding(.vertical, 4).background(.white.opacity(0.08), in: Capsule())
         Spacer()
         Image(systemName: "hifispeaker.2").foregroundStyle(.secondary)
-        Picker("Deck output", selection: Binding(
-          get: { session.pendingOutput ?? session.output }, set: { session.selectOutput($0) }
-        )) {
+        Picker(
+          "Deck output",
+          selection: Binding(
+            get: { session.pendingOutput ?? session.output }, set: { session.selectOutput($0) }
+          )
+        ) {
           if !session.devices.contains(where: { $0.id == session.output }) {
             Text(session.output.isEmpty ? "System output" : "Output unavailable").tag(session.output)
           }
@@ -33,9 +36,13 @@ struct DeckWorkspace: View {
         }
         .labelsHidden().frame(width: 202).disabled(session.phase != .ready && session.phase != .live && session.phase != .lost)
         .help("Move the active decks together. If this output disconnects, Decks uses the Mac default.")
-        Button { Task { await session.discover() } } label: { Image(systemName: "arrow.clockwise") }
-          .keyboardShortcut("r").disabled(session.phase != .ready && session.phase != .lost)
-          .help("Refresh sources and outputs").accessibilityLabel("Refresh sources and outputs")
+        Button {
+          Task { await session.discover() }
+        } label: {
+          Image(systemName: "arrow.clockwise")
+        }
+        .keyboardShortcut("r").disabled(session.phase != .ready && session.phase != .lost)
+        .help("Refresh sources and outputs").accessibilityLabel("Refresh sources and outputs")
       }
       HStack(spacing: 16) {
         ForEach(DeckSide.allCases) { side in DeckStrip(side: side, session: session) }
@@ -209,12 +216,16 @@ private struct DeckStrip: View {
         let gain = cut ? -12 : controls.bands[index]
         HStack(spacing: 10) {
           Text(label).foregroundStyle(.secondary).frame(width: 47, alignment: .leading)
-          Slider(value: Binding(get: { gain }, set: { value in
-            session.edit { $0[side].bands[index] = value }
-          }), in: -12...12, step: 0.5)
-            .accessibilityLabel("\(name) \(label) EQ")
-            .accessibilityValue("\(gain) decibels")
-            .disabled(!active || cut)
+          Slider(
+            value: Binding(
+              get: { gain },
+              set: { value in
+                session.edit { $0[side].bands[index] = value }
+              }), in: -12...12, step: 0.5
+          )
+          .accessibilityLabel("\(name) \(label) EQ")
+          .accessibilityValue("\(gain) decibels")
+          .disabled(!active || cut)
           Text(String(format: "%+.1f dB", gain)).font(.system(size: 12, design: .monospaced))
             .frame(width: 68, alignment: .trailing)
         }
@@ -226,9 +237,11 @@ private struct DeckStrip: View {
   }
 
   private func binding<T>(_ key: WritableKeyPath<DeckControls, T>) -> Binding<T> {
-    Binding(get: { controls[keyPath: key] }, set: { value in
-      session.edit { $0[side][keyPath: key] = value }
-    })
+    Binding(
+      get: { controls[keyPath: key] },
+      set: { value in
+        session.edit { $0[side][keyPath: key] = value }
+      })
   }
 
   private var sourceMenu: some View {
@@ -255,8 +268,7 @@ private struct DeckStrip: View {
         }
         Text(current?.displayName ?? (session.phase == .live ? "Unused deck" : "Choose a player")).font(.system(size: 17, weight: .semibold)).lineLimit(1)
         Spacer()
-        if active { Text("LIVE").font(.caption.bold()).foregroundStyle(side.tint) }
-        else { Image(systemName: "chevron.down").foregroundStyle(.secondary) }
+        if active { Text("LIVE").font(.caption.bold()).foregroundStyle(side.tint) } else { Image(systemName: "chevron.down").foregroundStyle(.secondary) }
       }.padding(11).background(.black.opacity(0.24), in: RoundedRectangle(cornerRadius: 12))
     }
     .menuStyle(.borderlessButton).menuIndicator(.hidden)

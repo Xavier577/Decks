@@ -65,6 +65,16 @@ struct DeckMix: Equatable, Sendable {
     set { if side == .a { a = newValue } else { b = newValue } }
   }
 
+  // Native taps start muted, but installation also reapplies the current
+  // mix. Keep both paths quiet until every selected deck is verified.
+  var mutedForAttachment: DeckMix {
+    var copy = self
+    for side in DeckSide.allCases where source(side) != nil {
+      copy[side].muted = true
+    }
+    return copy
+  }
+
   func source(_ side: DeckSide) -> DeckSource? { side == .a ? left : right }
   func factor(_ side: DeckSide) -> Float { side == .a ? 1 - position : position }
 
@@ -92,24 +102,38 @@ extension WorkspaceAudioControlBackend {
     guard deckMix == nil, controllers.isEmpty, captureAuthorization == .authorized else {
       throw DeckError("Allow system audio capture before starting the mix.")
     }
-    deckMix = mix
+    guard hasDeckOutput(mix.output) else {
+      throw DeckError("The selected output disconnected. Choose another output.")
+    }
+    let quiet = mix.mutedForAttachment
+    deckMix = quiet
     for side in DeckSide.allCases {
       guard let source = mix.source(side) else { continue }
       await connecting(side)
-      guard deckMix?.sessionID == mix.sessionID, !isShuttingDown, snapshot.apps.contains(where: {
-        DeckSource($0) == source && $0.isProducingOutput
-      }) else { throw DeckError("Start playback in the selected player and refresh the sources.") }
-      let controls = mix[side]
-      let result = await applyAppIntent(AppRouteIntent(
-        appID: source.id, desiredVolume: controls.volume, isMuted: controls.muted,
-        volumeBoost: 1, equalizerSettings: controls.equalizer, targetDeviceUID: mix.output,
-        generation: nextLegacyGeneration(), reason: .userEdit
-      ))
+      guard deckMix?.sessionID == mix.sessionID, !isShuttingDown,
+        snapshot.apps.contains(where: {
+          DeckSource($0) == source && $0.isProducingOutput
+        })
+      else { throw DeckError("Start playback in the selected player and refresh the sources.") }
+      let controls = quiet[side]
+      let result = await applyAppIntent(
+        AppRouteIntent(
+          appID: source.id, desiredVolume: controls.volume, isMuted: controls.muted,
+          volumeBoost: 1, equalizerSettings: controls.equalizer, targetDeviceUID: mix.output,
+          generation: nextLegacyGeneration(), reason: .userEdit
+        ))
       guard result.outcome == .applied || result.outcome == .noChange else {
         throw DeckError(result.detail ?? "Could not connect deck \(side.rawValue).")
       }
     }
-    try validateDecks(mix)
+    guard hasDeckOutput(mix.output) else {
+      throw DeckError("The output disconnected while connecting. Choose another output.")
+    }
+    try updateDecks(mix)
+  }
+
+  private func hasDeckOutput(_ uid: String) -> Bool {
+    !uid.isEmpty && deckOutputDevices().contains { $0.id == uid }
   }
 
   private func controllerIndex(_ source: DeckSource, output: String) throws -> Int {
@@ -150,7 +174,8 @@ extension WorkspaceAudioControlBackend {
       let controls = next[side]
       guard let source = next.source(side),
         let index = snapshot.apps.firstIndex(where: { $0.logicalID == source.id }),
-        let controller = controllers[snapshot.apps[index].id] else { continue }
+        let controller = controllers[snapshot.apps[index].id]
+      else { continue }
       if old.position != next.position {
         controller.setDeckGain(next.factor(side))
       }
@@ -180,7 +205,7 @@ extension WorkspaceAudioControlBackend {
   func switchDeckOutput(_ mix: DeckMix, to uid: String) async throws -> DeckOutputResult {
     try updateDecks(mix)
     guard uid != mix.output else { return .changed(mix) }
-    guard !uid.isEmpty, externalOutputDevices().values.contains(uid) else {
+    guard hasDeckOutput(uid) else {
       return .unchanged("That output is unavailable. The mix is still on the previous output.")
     }
 
@@ -197,7 +222,7 @@ extension WorkspaceAudioControlBackend {
         try await setOutputDevice(uid: uid, forAppID: source.id)
         _ = try controllerIndex(source, output: uid)
       }
-      guard externalOutputDevices().values.contains(uid) else {
+      guard hasDeckOutput(uid) else {
         throw DeckError("The new output disconnected.")
       }
       try validateDecks(moved)
@@ -208,12 +233,12 @@ extension WorkspaceAudioControlBackend {
       // row as errored. Reapply it too, then check every actual binding.
       for source in attempted.reversed() {
         guard !isShuttingDown, deckMix?.sessionID == mix.sessionID,
-          externalOutputDevices().values.contains(mix.output),
+          hasDeckOutput(mix.output),
           snapshot.apps.contains(where: { DeckSource($0) == source })
         else { continue }
         try? await setOutputDevice(uid: mix.output, forAppID: source.id)
       }
-      guard externalOutputDevices().values.contains(mix.output),
+      guard hasDeckOutput(mix.output),
         (try? validateDecks(mix)) != nil
       else {
         throw DeckError("Couldn’t restore every deck. Audio may be on different outputs. Pause playback, then bypass.")
@@ -230,7 +255,7 @@ extension WorkspaceAudioControlBackend {
     try ensureAcceptingOperations()
     guard !changingDeckOutput, deckMix?.sessionID == saved.sessionID,
       captureAuthorization == .authorized,
-      deckOutputDevices().contains(where: { $0.id == uid })
+      hasDeckOutput(uid)
     else { throw DeckError("Output unavailable. Choose another output or retry.") }
 
     let sides = DeckSide.allCases.filter { saved.source($0) != nil }
@@ -244,27 +269,26 @@ extension WorkspaceAudioControlBackend {
     defer { changingDeckOutput = false }
     var restored = saved
     restored.output = uid
-    var quiet = restored
-    for side in sides { quiet[side].muted = true }
     // Both the replacement renderer and the route intent start muted. A
     // failed second attachment must not bring the first deck up on its own.
-    deckMix = quiet
+    deckMix = restored.mutedForAttachment
     for side in sides {
       guard let source = saved.source(side), !isShuttingDown,
         deckMix?.sessionID == saved.sessionID,
         snapshot.apps.contains(where: { DeckSource($0) == source })
       else { throw DeckError("The player changed during recovery. Check your sources.") }
       let controls = saved[side]
-      let result = await rebuildDeckRoute(AppRouteIntent(
-        appID: source.id, desiredVolume: controls.volume, isMuted: true, volumeBoost: 1,
-        equalizerSettings: controls.equalizer, targetDeviceUID: uid,
-        generation: nextLegacyGeneration(), reason: .userEdit
-      ))
+      let result = await rebuildDeckRoute(
+        AppRouteIntent(
+          appID: source.id, desiredVolume: controls.volume, isMuted: true, volumeBoost: 1,
+          equalizerSettings: controls.equalizer, targetDeviceUID: uid,
+          generation: nextLegacyGeneration(), reason: .userEdit
+        ))
       guard result.outcome == .applied else {
         throw DeckError("Couldn’t reconnect Deck \(side.rawValue). Check playback, then retry or choose another output.")
       }
     }
-    guard deckOutputDevices().contains(where: { $0.id == uid }) else {
+    guard hasDeckOutput(uid) else {
       throw DeckError("The output disconnected during recovery. Choose another output or retry.")
     }
     changingDeckOutput = false

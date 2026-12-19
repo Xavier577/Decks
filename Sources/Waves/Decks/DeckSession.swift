@@ -57,7 +57,8 @@ final class DeckSession {
   var proposedMix: DeckMix? {
     guard phase == .ready, !needsPermission, !selections.isEmpty,
       selections.keys.allSatisfy({ selection($0)?.isProducingOutput == true }),
-      devices.contains(where: { $0.id == output }) else { return nil }
+      devices.contains(where: { $0.id == output })
+    else { return nil }
     return DeckMix(selections[.a], selections[.b], output: output)
   }
 
@@ -151,7 +152,8 @@ final class DeckSession {
     guard let backend = engine else { return }
     let outputs = await backend.deckOutputDevices()
     guard engine === backend, !Task.isCancelled,
-      phase == .live || phase == .ready || phase == .lost else { return }
+      phase == .live || phase == .ready || phase == .lost
+    else { return }
     devices = outputs
     let available = outputs.contains { $0.id == output }
     let current = outputs.first(where: \.isCurrent)?.id
@@ -169,7 +171,8 @@ final class DeckSession {
       lastAutomaticTarget = nil
     }
     guard let current, !available || waitingForOutput,
-      current != lastAutomaticTarget else { return }
+      current != lastAutomaticTarget
+    else { return }
     lastAutomaticTarget = current
     selectOutput(current)
   }
@@ -236,8 +239,7 @@ final class DeckSession {
     sender = Task { [weak self] in
       guard let self else { return }
       while !Task.isCancelled, self.phase == .live, let value = self.mix {
-        do { try await backend.updateDecks(value) }
-        catch {
+        do { try await backend.updateDecks(value) } catch {
           if !Task.isCancelled, self.phase == .live { self.interrupt(error) }
           break
         }
@@ -330,7 +332,8 @@ final class DeckSession {
       message = reason ?? "Bypassed. Playback is back on the original output."
     } else {
       phase = .blocked
-      message = "Audio cleanup could not be confirmed. Pause the players and quit. "
+      message =
+        "Audio cleanup could not be confirmed. Pause the players and quit. "
         + (result.degradations.first?.detail ?? "")
     }
   }

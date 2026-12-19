@@ -10,9 +10,10 @@ enum SafariAudioHelper {
   private static let executable = bundle + "/Contents/MacOS/com.apple.WebKit.GPU"
   // A running WebKit process may still map the incoming OS image while
   // /System/Library already resolves to a different image.
-  private static let systemBundles = Set([
-    "", "/System/Volumes/Preboot/Cryptexes/OS", "/System/Volumes/Preboot/Cryptexes/Incoming/OS",
-  ].map { URL(fileURLWithPath: $0 + bundle).resolvingSymlinksInPath().path })
+  private static let systemBundles = Set(
+    [
+      "", "/System/Volumes/Preboot/Cryptexes/OS", "/System/Volumes/Preboot/Cryptexes/Incoming/OS",
+    ].map { URL(fileURLWithPath: $0 + bundle).resolvingSymlinksInPath().path })
 
   // This optional macOS SPI is looked up on the control path only. If absent,
   // skip external helpers rather than claiming another application's audio.

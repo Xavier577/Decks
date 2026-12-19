@@ -93,8 +93,12 @@ extension WorkspaceAudioControlBackend {
 
   func deckOutputDevices() -> [AudioDevice] {
     if let deviceInventoryProvider {
-      return deviceInventoryProvider().values.sorted().map { uid in
-        AudioDevice(id: uid, name: uid, kind: .unknown,
+      return deviceInventoryProvider().values.sorted().compactMap { uid in
+        if let deviceFormatObservationProvider {
+          guard case .alive = deviceFormatObservationProvider(uid) else { return nil }
+        }
+        return AudioDevice(
+          id: uid, name: uid, kind: .unknown,
           isCurrent: uid == snapshot.currentDevice?.id, isManagedRouteAvailable: true)
       }
     }
@@ -107,7 +111,8 @@ extension WorkspaceAudioControlBackend {
     var devices: [AudioDevice] = []
     for deviceID in allDeviceIDs() where OutputDeviceInventory.hasOutputStreams(deviceID) {
       guard !onlyAlive || OutputDeviceInventory.isAlive(deviceID),
-        let uid = OutputDeviceInventory.deviceUID(deviceID) else { continue }
+        let uid = OutputDeviceInventory.deviceUID(deviceID)
+      else { continue }
       // Skip Waves' own private aggregate devices so they never appear as
       // user-selectable outputs.
       if uid.hasPrefix("com.waves.aggregate.") { continue }

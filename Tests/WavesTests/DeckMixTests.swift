@@ -29,6 +29,7 @@ private func pair() throws -> DeckMix {
 private func testEngine(
   failB: Bool = false,
   inventory: @escaping @Sendable () -> [AudioObjectID: String] = { [1: "speaker", 2: "usb"] },
+  isAlive: @escaping @Sendable (String) -> Bool = { _ in true },
   refuse: @escaping @Sendable (AudioApp) -> Bool = { _ in false }
 ) -> WorkspaceAudioControlBackend {
   var snapshot = AudioSessionSnapshot.empty
@@ -41,7 +42,8 @@ private func testEngine(
       if failB && app.id == "b" { throw DeckError("B refused") }
       return try PerAppTapController.testingController(
         appID: app.id, targetProcessObjectIDs: objects, volume: app.desiredVolume,
-        muted: app.isMuted, teardownNativeCalls: PerAppTapControllerTeardownNativeCalls(
+        muted: app.isMuted,
+        teardownNativeCalls: PerAppTapControllerTeardownNativeCalls(
           makeOriginalAudioAudible: { noErr }, stopIOProc: { noErr },
           destroyAggregateDevice: { _ in noErr }, destroyProcessTap: { _ in noErr }
         )
@@ -50,7 +52,9 @@ private func testEngine(
     processObjectIDResolver: { app in [app.id == "a" ? 101 : 102] },
     controllerRetryPause: { _ in }, handoffSilencePause: {},
     outputDeviceUIDProvider: { $0.targetDeviceUID }, deviceInventoryProvider: inventory,
-    deviceFormatObservationProvider: { _ in .missing }
+    deviceFormatObservationProvider: { uid in
+      isAlive(uid) ? .alive(DeviceFormatSignature(sampleRate: 48_000, outputChannelCount: 2)) : .notAlive
+    }
   )
 }
 
@@ -59,10 +63,14 @@ private func samples(_ controller: PerAppTapController, level: Float = 0.5) -> [
   var output = Array(repeating: Float.nan, count: input.count)
   input.withUnsafeMutableBytes { source in
     output.withUnsafeMutableBytes { destination in
-      var inList = AudioBufferList(mNumberBuffers: 1, mBuffers: AudioBuffer(
-        mNumberChannels: 2, mDataByteSize: UInt32(source.count), mData: source.baseAddress))
-      var outList = AudioBufferList(mNumberBuffers: 1, mBuffers: AudioBuffer(
-        mNumberChannels: 2, mDataByteSize: UInt32(destination.count), mData: destination.baseAddress))
+      var inList = AudioBufferList(
+        mNumberBuffers: 1,
+        mBuffers: AudioBuffer(
+          mNumberChannels: 2, mDataByteSize: UInt32(source.count), mData: source.baseAddress))
+      var outList = AudioBufferList(
+        mNumberBuffers: 1,
+        mBuffers: AudioBuffer(
+          mNumberChannels: 2, mDataByteSize: UInt32(destination.count), mData: destination.baseAddress))
       controller.renderForTesting(input: &inList, output: &outList)
     }
   }
@@ -171,9 +179,39 @@ private func samples(_ controller: PerAppTapController, level: Float = 0.5) -> [
     let mix = try pair()
     await #expect(throws: DeckError.self) { try await engine.startDecks(mix) }
     #expect(await engine.controllers.count == 1)
+    let a = try #require(await engine.controllers["a"])
+    #expect(samples(a).allSatisfy { $0 == 0 })
     _ = await engine.shutdownWithResult()
     #expect(await engine.controllers.isEmpty)
     #expect(await engine.deckMix == nil)
+  }
+
+  @Test func offlineDestinationCannotReplaceALiveMix() async throws {
+    let engine = testEngine(isAlive: { $0 != "usb" })
+    let mix = try pair()
+    try await engine.startDecks(mix)
+    let original = await engine.controllers
+    if case .changed = try await engine.switchDeckOutput(mix, to: "usb") {
+      Issue.record("Switched to a listed device that is no longer alive")
+    }
+    #expect(await engine.controllers["a"] === original["a"])
+    #expect(await engine.controllers["b"] === original["b"])
+    try await engine.validateDecks(mix)
+    _ = await engine.shutdownWithResult()
+  }
+
+  @Test func offlineDuringAttachmentDoesNotUnmutePartialMix() async throws {
+    let online = OSAllocatedUnfairLock(initialState: true)
+    let engine = testEngine(isAlive: { _ in online.withLock { $0 } })
+    let mix = try pair()
+    await #expect(throws: DeckError.self) {
+      try await engine.startDecks(mix) { side in
+        if side == .b { online.withLock { $0 = false } }
+      }
+    }
+    let a = try #require(await engine.controllers["a"])
+    #expect(samples(a).allSatisfy { $0 == 0 })
+    _ = await engine.shutdownWithResult()
   }
 
   @Test @MainActor func workspaceStartsBeforeConsent() throws {
@@ -287,7 +325,9 @@ extension DeckMixTests {
         try await Task.sleep(for: .milliseconds(5))
       }
       #expect(samples(tap).last == 0.25)
-      session.edit { $0[side].muted = true; $0[side].bassCut = true }
+      session.edit {
+        $0[side].muted = true; $0[side].bassCut = true
+      }
       for _ in 0..<100 {
         if await backend.deckMix == session.mix { break }
         try await Task.sleep(for: .milliseconds(5))
@@ -489,7 +529,9 @@ extension DeckMixTests {
     let devices = OSAllocatedUnfairLock<[AudioObjectID: String]>(initialState: [1: "tv"])
     let backend = testEngine(inventory: { devices.withLock { $0 } })
     let session = await tvSession(backend, solo: true)
-    session.edit { $0[.b].volume = 0.39; $0[.b].muted = true; $0[.b].bassCut = true }
+    session.edit {
+      $0[.b].volume = 0.39; $0[.b].muted = true; $0[.b].bassCut = true
+    }
     let before = try #require(session.mix)
     devices.withLock { $0 = [:] }
     await backend.releaseControllers(forRuntimeIdentity: try #require(player("b", 11).runtimeIdentity))
@@ -512,11 +554,15 @@ extension DeckMixTests {
 
   @Test @MainActor func failedFallbackKeepsSettingsAndAllowsManualChoice() async throws {
     let devices = OSAllocatedUnfairLock<[AudioObjectID: String]>(initialState: [1: "tv", 2: "speaker", 3: "usb"])
-    let backend = testEngine(inventory: { devices.withLock { $0 } }, refuse: {
-      $0.id == "b" && $0.targetDeviceUID == "speaker"
-    })
+    let backend = testEngine(
+      inventory: { devices.withLock { $0 } },
+      refuse: {
+        $0.id == "b" && $0.targetDeviceUID == "speaker"
+      })
     let session = await tvSession(backend)
-    session.edit { $0[.a].volume = 0.34; $0[.b].bassCut = true; $0.move(to: 0.25) }
+    session.edit {
+      $0[.a].volume = 0.34; $0[.b].bassCut = true; $0.move(to: 0.25)
+    }
     let before = try #require(session.mix)
     devices.withLock { $0[1] = nil }
     await session.refreshOutputs()
