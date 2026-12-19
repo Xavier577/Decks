@@ -2,7 +2,7 @@
 # Local development only. Never assemble or launch the upstream app here.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION=0.2.1
+VERSION=0.3.0
 DEST="$PWD/dist"
 case "${1:-}" in
   ""|--run) ;;
@@ -46,7 +46,7 @@ cat > "$CONTENTS/Info.plist" <<PLIST
   <key>CFBundleIdentifier</key><string>local.xavier577.decks</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
-  <key>CFBundleVersion</key><string>3</string>
+  <key>CFBundleVersion</key><string>4</string>
   <key>LSMinimumSystemVersion</key><string>14.2</string>
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>LocalDeckMixer</key><true/>

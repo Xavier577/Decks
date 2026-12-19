@@ -1649,7 +1649,8 @@ actor WorkspaceAudioControlBackend: AudioControlBackend {
     // every control from the latest pair before unmuting the replacement.
     if let deckMix, let channel = deckMix.channel(for: app) {
       let current = deckMix[channel.side]
-      controller.setDeckGain(channel.factor)
+      controller.installDeckEffects(current.effects)
+      controller.setDeckGain(channel.gain)
       controller.setEqualizer(current.equalizer)
       controller.apply(volume: current.volume, volumeBoost: 1, muted: current.muted)
     } else {
