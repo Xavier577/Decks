@@ -14,6 +14,16 @@ enum WavesURLPolicy {
 }
 
 @main
+enum WavesEntry {
+  @MainActor static func main() {
+    if Bundle.main.object(forInfoDictionaryKey: "LocalDeckMixer") as? Bool == true {
+      DeckApp.main()
+    } else {
+      WavesApp.main()
+    }
+  }
+}
+
 @MainActor
 struct WavesApp: App {
   @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate

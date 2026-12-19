@@ -23,6 +23,9 @@ actor WorkspaceAudioControlBackend: AudioControlBackend {
   var snapshot: AudioSessionSnapshot = .empty
   private let currentBundleID = Bundle.main.bundleIdentifier
   var controllers: [String: PerAppTapController] = [:]
+  // Set only by the isolated local two-deck app. Never serialized.
+  var deckMix: DeckMix?
+  var changingDeckOutput = false
   var controllerGenerationByRuntimeID: [String: UInt64] = [:]
   var equalizerSettingsByAppID: [String: EqualizerSettings] = [:]
   private var managedAudioEqualizerSettings = GlobalEqualizerSettings()
@@ -411,6 +414,7 @@ actor WorkspaceAudioControlBackend: AudioControlBackend {
   private func enterShutdownState() {
     guard !isShuttingDown else { return }
     isShuttingDown = true
+    deckMix = nil
     isStarted = false
     lifecycleEpoch = lifecycleEpoch == .max ? 0 : lifecycleEpoch + 1
     stagedIntentByLogicalID.removeAll()
@@ -603,9 +607,14 @@ actor WorkspaceAudioControlBackend: AudioControlBackend {
     return await applyAppIntent(intent, routerActivity: nil)
   }
 
+  func rebuildDeckRoute(_ intent: AppRouteIntent) async -> AppIntentApplyResult {
+    await applyAppIntent(intent, routerActivity: nil, rebuild: true)
+  }
+
   private func applyAppIntent(
     _ intent: AppRouteIntent,
-    routerActivity: VerifiedRouterActivitySnapshot?
+    routerActivity: VerifiedRouterActivitySnapshot?,
+    rebuild: Bool = false
   ) async -> AppIntentApplyResult {
     guard !isShuttingDown else {
       return AppIntentApplyResult(
@@ -737,7 +746,7 @@ actor WorkspaceAudioControlBackend: AudioControlBackend {
       for: snapshot.apps[acceptedIndex],
       routerActivity: routerActivity
     ) {
-      if shouldControlThroughWaveLink(snapshot.apps[acceptedIndex], conflict: conflict) {
+      if deckMix == nil, shouldControlThroughWaveLink(snapshot.apps[acceptedIndex], conflict: conflict) {
         return await applyIntentThroughWaveLink(
           intent,
           logicalID: logicalID,
@@ -800,7 +809,7 @@ actor WorkspaceAudioControlBackend: AudioControlBackend {
       && controllers[previousApp.id]?.isActive == true
       && !routesMovedByDrag.contains(logicalID)
 
-    if hasNoChanges {
+    if hasNoChanges && !rebuild {
       clearStagedIntentIfCurrent(intent, logicalID: logicalID)
       return AppIntentApplyResult(
         appID: intent.appID,
@@ -816,7 +825,7 @@ actor WorkspaceAudioControlBackend: AudioControlBackend {
       generation: intent.generation,
       lifecycleEpoch: lifecycleEpoch
     )
-    let forceRebuild = previousApp.targetDeviceUID != intent.targetDeviceUID
+    let forceRebuild = rebuild || previousApp.targetDeviceUID != intent.targetDeviceUID
 
     do {
       try ensureGenerationCurrent(generationContext)
@@ -1528,6 +1537,9 @@ actor WorkspaceAudioControlBackend: AudioControlBackend {
     guard !excludedLogicalIDs.contains(app.logicalID) else { throw IntentSupersededError() }
 
     try ensureRouteWorkCurrent(generationContext, repairContext)
+    if let deckMix, deckMix.channel(for: app) == nil {
+      throw IntentSupersededError()
+    }
     let processTarget = try resolveProcessTarget(for: app)
     let processObjectIDs = processTarget.processObjectIDs
     let targetProcessFamily = TargetProcessFamily(
@@ -1633,8 +1645,17 @@ actor WorkspaceAudioControlBackend: AudioControlBackend {
     failOpenReleases.removeValue(forKey: app.logicalID)
     // Only now, with every other renderer of the app cut to silence, does the
     // replacement fade in to the app's level.
-    controller.apply(volume: volume, volumeBoost: app.volumeBoost, muted: muted)
-    controller.setEqualizer(stagedEqualizer)
+    // A drag or mute can land while controller creation is suspended. Seed
+    // every control from the latest pair before unmuting the replacement.
+    if let deckMix, let channel = deckMix.channel(for: app) {
+      let current = deckMix[channel.side]
+      controller.setDeckGain(channel.factor)
+      controller.setEqualizer(current.equalizer)
+      controller.apply(volume: current.volume, volumeBoost: 1, muted: current.muted)
+    } else {
+      controller.apply(volume: volume, volumeBoost: app.volumeBoost, muted: muted)
+      controller.setEqualizer(stagedEqualizer)
+    }
     controller.setManagedAudioEqualizer(managedAudioEqualizerSettings)
     controller.setAdaptiveGainDB(adaptiveGainDBByAppID[app.logicalID] ?? 0)
 

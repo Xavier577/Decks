@@ -88,11 +88,26 @@ extension WorkspaceAudioControlBackend {
   }
 
   func availableOutputDevices() async -> [AudioDevice] {
+    listedOutputDevices(onlyAlive: false)
+  }
+
+  func deckOutputDevices() -> [AudioDevice] {
+    if let deviceInventoryProvider {
+      return deviceInventoryProvider().values.sorted().map { uid in
+        AudioDevice(id: uid, name: uid, kind: .unknown,
+          isCurrent: uid == snapshot.currentDevice?.id, isManagedRouteAvailable: true)
+      }
+    }
+    return listedOutputDevices(onlyAlive: true).filter { $0.kind != .aggregate }
+  }
+
+  private func listedOutputDevices(onlyAlive: Bool) -> [AudioDevice] {
     guard !isShuttingDown, supportsPerAppRouting else { return [] }
     let currentUID = try? currentDefaultOutputDeviceUID()
     var devices: [AudioDevice] = []
     for deviceID in allDeviceIDs() where OutputDeviceInventory.hasOutputStreams(deviceID) {
-      guard let uid = OutputDeviceInventory.deviceUID(deviceID) else { continue }
+      guard !onlyAlive || OutputDeviceInventory.isAlive(deviceID),
+        let uid = OutputDeviceInventory.deviceUID(deviceID) else { continue }
       // Skip Waves' own private aggregate devices so they never appear as
       // user-selectable outputs.
       if uid.hasPrefix("com.waves.aggregate.") { continue }
@@ -453,6 +468,10 @@ extension WorkspaceAudioControlBackend {
 
     for app in snapshot.apps {
       guard let targetDeviceUID = app.targetDeviceUID else { continue }
+      // DeckSession handles the pair on deviceChangeEvents. Keep the old
+      // taps until handoff so a muted deck never gets released at native
+      // volume between the TV disappearing and a new default appearing.
+      if deckMix?.channel(for: app) != nil { continue }
       let isActivelyManaged = app.routingState == .managed || controllers[app.id]?.isActive == true
       let targetIsAvailable = availableUIDs.contains(targetDeviceUID)
 
