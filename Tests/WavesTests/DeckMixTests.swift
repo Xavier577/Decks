@@ -215,10 +215,18 @@ private func samples(_ controller: PerAppTapController, level: Float = 0.5) -> [
   }
 
   @Test @MainActor func workspaceStartsBeforeConsent() throws {
+    HostedView.setAssistiveClient(true)
+    defer { HostedView.setAssistiveClient(false) }
     let session = DeckSession()
     let view = HostedView(DeckWorkspace(session: session).preferredColorScheme(.dark), width: 830, height: 610)
     defer { view.window.close() }
     #expect(view.height() <= 610)
+    let names = view.controlNames()
+    for side in ["A", "B"] {
+      for setting in ["Low", "Mid", "High", "Bass cut"] {
+        #expect(names.contains("Deck \(side) \(setting) help"))
+      }
+    }
     #expect(session.phase == .welcome)
     #expect(session.proposedMix == nil)
   }

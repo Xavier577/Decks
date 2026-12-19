@@ -19,7 +19,7 @@ struct DeckWorkspace: View {
       HStack(spacing: 12) {
         Image(systemName: "waveform").font(.system(size: 23, weight: .bold)).foregroundStyle(mint)
         Text("Decks").font(.system(size: 24, weight: .bold, design: .rounded))
-        Text("LOCAL  0.3").font(.system(size: 10, weight: .bold)).tracking(1.2)
+        Text("LOCAL  0.3.1").font(.system(size: 10, weight: .bold)).tracking(1.2)
           .padding(.horizontal, 7).padding(.vertical, 4).background(.white.opacity(0.08), in: Capsule())
         Spacer()
         Image(systemName: "hifispeaker.2").foregroundStyle(.secondary)
@@ -197,6 +197,49 @@ private func percent(_ value: Float) -> String {
   return "\(Int((min(1, max(0, value)) * 100).rounded()))%"
 }
 
+private struct EQTip: View {
+  let deck: String
+  let title: String
+  let tip: String
+  @State private var isPresented = false
+  @State private var hovering = false
+
+  var body: some View {
+    Button {
+      isPresented.toggle()
+    } label: {
+      Image(systemName: "info.circle")
+        .font(.system(size: 12, weight: .medium))
+        .foregroundStyle(.white.opacity(hovering || isPresented ? 1 : 0.62))
+        .frame(width: 20, height: 20).contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .help(tip)
+    .accessibilityLabel("\(deck) \(title) help")
+    .onHover { hovering = $0 }
+    .popover(isPresented: $isPresented) {
+      VStack(alignment: .leading, spacing: 6) {
+        Text(title).font(.headline)
+        Text(tip).fixedSize(horizontal: false, vertical: true)
+      }
+      .frame(width: 240, alignment: .leading).padding(14)
+    }
+  }
+}
+
+private extension EqualizerBandDefinition {
+  var deckTip: String {
+    switch filterKind {
+    case .lowShelf:
+      "Move right for fuller bass and kick drums. Move left to make room for the other song’s bass. 0 dB keeps the original sound."
+    case .peaking:
+      "Move right to bring vocals and guitars forward. Move left to soften them. 0 dB keeps the original sound."
+    case .highShelf:
+      "Move right for brighter hi-hats and shakers. Move left to soften sharp sounds. 0 dB keeps the original sound."
+    }
+  }
+}
+
 private struct DeckStrip: View {
   let side: DeckSide
   let session: DeckSession
@@ -243,6 +286,10 @@ private struct DeckStrip: View {
         } else {
           Toggle("Bass cut", isOn: binding(\.bassCut)).toggleStyle(.button).controlSize(.small)
             .accessibilityLabel("\(name) bass cut").disabled(!active)
+          EQTip(
+            deck: name, title: "Bass cut",
+            tip: "Temporarily sets Low to −12 dB so two basslines don’t compete. Turn it off to restore your previous Low setting."
+          )
         }
       }
       if showingEffects {
@@ -257,12 +304,15 @@ private struct DeckStrip: View {
   }
 
   private var equalizer: some View {
-    ForEach(0..<3, id: \.self) { index in
-      let label = ["Low", "Mid", "High"][index]
+    ForEach(EqualizerBandCatalog.simple.indices, id: \.self) { index in
+      let band = EqualizerBandCatalog.simple[index]
       let cut = controls.bassCut && index == 0
       let gain = cut ? -12 : controls.bands[index]
       HStack(spacing: 10) {
-        Text(label).foregroundStyle(.secondary).frame(width: 47, alignment: .leading)
+        HStack(spacing: 4) {
+          Text(band.label).foregroundStyle(.secondary).frame(width: 33, alignment: .leading)
+          EQTip(deck: name, title: band.label, tip: band.deckTip)
+        }.frame(width: 62, alignment: .leading)
         Slider(
           value: Binding(
             get: { gain },
@@ -270,7 +320,8 @@ private struct DeckStrip: View {
               session.edit { $0[side].bands[index] = value }
             }), in: -12...12, step: 0.5
         )
-        .accessibilityLabel("\(name) \(label) EQ")
+        .accessibilityLabel("\(name) \(band.label) EQ")
+        .accessibilityHint(band.deckTip)
         .accessibilityValue("\(gain) decibels")
         .disabled(!active || cut)
         Text(String(format: "%+.1f dB", gain)).font(.system(size: 12, design: .monospaced))

@@ -10,7 +10,7 @@ Open `dist/Decks.app` from this checkout. To rebuild after source changes, quit 
 ./script/build_decks.sh --run
 ```
 
-Use `./script/build_decks.sh --stage` to prepare a separate versioned bundle in `dist/0.3.0/Decks.app` without interrupting an older live session. Quit the previous build before opening the new one.
+Use `./script/build_decks.sh --stage` to prepare a separate versioned bundle in `dist/0.3.1/Decks.app` without interrupting an older live session. Quit the previous build before opening the new one.
 
 The local script builds the SwiftPM Waves executable for this Mac, assembles a separate bundle with identifier `local.xavier577.decks` and verifies its ad hoc signature. The ordinary upstream script launches a different application. A rebuild may require macOS to ask for audio permission again.
 
@@ -24,7 +24,7 @@ The local script builds the SwiftPM Waves executable for this Mac, assembles a s
 
 ## Listening pass for 0.3
 
-Start with the Mac and players turned down. Look for **LOCAL 0.3** in the title bar.
+Start with the Mac and players turned down. Look for **LOCAL 0.3.1** in the title bar. In **EQ**, hover over ⓘ beside Low, Mid, High or Bass cut for a listening tip. Click the icon or focus it and press Space to keep the tip open. Press Escape to dismiss it. You can read these tips before starting a mix.
 
 1. On a single playing deck, select **FX**. Sweep **Filter** left to cut the highs (LP) and right to cut the lows (HP). Click its reading to return to **Dry**. Listen for clicks as you cross the center.
 2. Raise **Echo** on a vocal or short drum hit. At zero **Feedback**, listen for one repeat after 375 ms. Increase feedback for a longer decay. Mute, wait, then unmute. An old repeat should never return. Try **Clear FX** with EQ and volume adjusted. Both should stay put. A dot on a tab indicates active processing.
