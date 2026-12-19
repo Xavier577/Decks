@@ -88,6 +88,18 @@ final class PerAppTapController: @unchecked Sendable {
   private var equalizerHeadroomReleaseGeneration: UInt64 = 0
   private var adaptiveGain: Float
   private var deckGain: Float = 1
+  private var deckEffects: DeckEffectsDSP?
+
+  // Allocate delay storage on the control side, before the route is audible.
+  func installDeckEffects(_ settings: DeckEffectsSettings) {
+    let processor = DeckEffectsDSP(format: audioFormatPlan, settings: settings)
+    callbackQueue.async { [weak self] in self?.deckEffects = processor }
+  }
+
+  func setDeckEffects(_ settings: DeckEffectsSettings) {
+    let target = DeckEffectsTarget(settings, format: audioFormatPlan)
+    callbackQueue.async { [weak self] in self?.deckEffects?.setTarget(target) }
+  }
 
   func setDeckGain(_ gain: Float) {
     guard gain.isFinite else { return }
@@ -1138,6 +1150,7 @@ final class PerAppTapController: @unchecked Sendable {
     }
     guard let tapLayoutOutput, validatesCallbackGeometry(inputData, outputData: tapLayoutOutput) else {
       stateBox.flagGeometryMismatch()
+      deckEffects?.reset()
       zeroOutput(outOutputData)
       return
     }
@@ -1201,8 +1214,8 @@ final class PerAppTapController: @unchecked Sendable {
 
   // REALTIME_CALLBACK_AUDIT_BEGIN renderTappedAudio
   /// The chain, in order: EQ headroom, the per-app and managed-audio EQs, the
-  /// adaptive analysis, then volume x boost x adaptive gain as one ramped gain
-  /// with the only float clamp. Analysis and the source meter read the signal
+  /// optional deck effects and peak limiter, adaptive analysis, then the
+  /// ramped output gain. Analysis and the source meter read the signal
   /// before the user's fader; the level meter reads the final output, which is
   /// what they hear.
   private func renderTappedAudio(
@@ -1211,6 +1224,7 @@ final class PerAppTapController: @unchecked Sendable {
   ) {
     let state = stateBox.read()
     guard state.isActive != 0, let inputData else {
+      deckEffects?.reset()
       stateBox.clearLevels()
       zeroOutput(outputData)
       return
@@ -1256,6 +1270,7 @@ final class PerAppTapController: @unchecked Sendable {
       ? Int((abs(muteEnd - muteStart) * muteRampFrameCount).rounded(.up))
       : frameCount
     guard outputGainStart != 0 || outputGainEnd != 0 else {
+      deckEffects?.reset()
       stateBox.clearLevels()
       zeroOutput(outputData)
       return
@@ -1332,6 +1347,11 @@ final class PerAppTapController: @unchecked Sendable {
         channelOffset: currentChannelOffset
       )
 
+      deckEffects?.process(
+        outputPointer, byteCount: copyByteCount, format: sampleFormat,
+        bufferChannelCount: bufferChannelCount, channelOffset: currentChannelOffset
+      )
+
       let (preFaderPeak, preFaderSum, preFaderSamples) = TapDSP.levels(
         from: outputPointer,
         byteCount: copyByteCount,
@@ -1374,6 +1394,9 @@ final class PerAppTapController: @unchecked Sendable {
       finalSum += bufferSum
       finalSampleCount += bufferSamples
     }
+
+    // Even a one-buffer visit to a silent endpoint discards its old tail.
+    if outputGainEnd == 0 { deckEffects?.reset() }
 
     let voiceBandEnergy =
       voiceSampleCount > 0

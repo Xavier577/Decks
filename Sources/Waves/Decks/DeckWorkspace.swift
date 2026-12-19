@@ -19,7 +19,7 @@ struct DeckWorkspace: View {
       HStack(spacing: 12) {
         Image(systemName: "waveform").font(.system(size: 23, weight: .bold)).foregroundStyle(mint)
         Text("Decks").font(.system(size: 24, weight: .bold, design: .rounded))
-        Text("LOCAL").font(.system(size: 10, weight: .bold)).tracking(1.2)
+        Text("LOCAL  0.3.1").font(.system(size: 10, weight: .bold)).tracking(1.2)
           .padding(.horizontal, 7).padding(.vertical, 4).background(.white.opacity(0.08), in: Capsule())
         Spacer()
         Image(systemName: "hifispeaker.2").foregroundStyle(.secondary)
@@ -95,7 +95,7 @@ struct DeckWorkspace: View {
       "Switching to \(session.devices.first { $0.id == session.pendingOutput }?.name ?? "the new output")… Controls will return when routing is verified."
     case .live:
       if let side = session.soloSide {
-        "Deck \(side.rawValue) is live. Adjust volume and EQ here. Bypass to change players or add a second deck."
+        "Deck \(side.rawValue) is live. Try EQ and FX here. Bypass to change players or add a second deck."
       } else {
         "Mixing live. Change output above or bypass to change players. Quitting restores the original levels."
       }
@@ -138,25 +138,49 @@ struct DeckWorkspace: View {
 
   private var blend: some View {
     let position: Float = session.mix?.position ?? (session.soloSide.map { $0 == .a ? 0 : 1 } ?? 0.5)
+    let a = session.mix?.factor(.a) ?? (1 - position)
+    let b = session.mix?.factor(.b) ?? position
+    let master = session.mix?.master ?? 1
     return VStack(spacing: 10) {
-      HStack {
+      HStack(spacing: 12) {
         Text("CROSSFADER").font(.system(size: 11, weight: .bold)).tracking(1.4)
-        Spacer()
         if session.soloSide != nil {
           Text("Available with two players").font(.caption).foregroundStyle(.secondary)
         } else {
+          Picker(
+            "Crossfader curve",
+            selection: Binding(
+              get: { session.mix?.curve ?? .linear },
+              set: { curve in session.edit { $0.curve = curve } })
+          ) {
+            ForEach(DeckCurve.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+          }
+          .labelsHidden().pickerStyle(.segmented).frame(width: 138)
+          .disabled(!session.canCrossfade)
+          .help("Sharp moves faster through the middle. Both curves split evenly at center.")
           Button("Center") { session.edit { $0.move(to: 0.5) } }
             .buttonStyle(.borderless).keyboardShortcut("0").disabled(!session.canCrossfade)
         }
+        Spacer()
+        Text("MASTER").font(.system(size: 11, weight: .bold)).tracking(1.4)
+        Slider(
+          value: Binding(
+            get: { master }, set: { level in session.edit { $0.setMaster(level) } }),
+          in: 0...1
+        )
+        .frame(width: 145).tint(mint).disabled(session.phase != .live)
+        .accessibilityLabel("Master volume").accessibilityValue(percent(master))
+        .help("Adjust both decks together. Your Mac volume stays the same.")
+        Text(percent(master)).monospacedDigit().frame(width: 40, alignment: .trailing)
       }
       HStack(spacing: 18) {
-        contribution(.a, value: 1 - position)
+        contribution(.a, value: a)
         Slider(value: Binding(get: { position }, set: { x in session.edit { $0.move(to: x) } }), in: 0...1)
           .controlSize(.large).tint(mint)
           .accessibilityLabel("Crossfader")
-          .accessibilityValue("Deck A \(percent(1 - position)), Deck B \(percent(position))")
+          .accessibilityValue("Deck A \(percent(a)), Deck B \(percent(b))")
           .disabled(!session.canCrossfade)
-        contribution(.b, value: position)
+        contribution(.b, value: b)
       }
     }
     .padding(19).background(panel, in: RoundedRectangle(cornerRadius: 17))
@@ -173,10 +197,54 @@ private func percent(_ value: Float) -> String {
   return "\(Int((min(1, max(0, value)) * 100).rounded()))%"
 }
 
+private struct EQTip: View {
+  let deck: String
+  let title: String
+  let tip: String
+  @State private var isPresented = false
+  @State private var hovering = false
+
+  var body: some View {
+    Button {
+      isPresented.toggle()
+    } label: {
+      Image(systemName: "info.circle")
+        .font(.system(size: 12, weight: .medium))
+        .foregroundStyle(.white.opacity(hovering || isPresented ? 1 : 0.62))
+        .frame(width: 20, height: 20).contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .help(tip)
+    .accessibilityLabel("\(deck) \(title) help")
+    .onHover { hovering = $0 }
+    .popover(isPresented: $isPresented) {
+      VStack(alignment: .leading, spacing: 6) {
+        Text(title).font(.headline)
+        Text(tip).fixedSize(horizontal: false, vertical: true)
+      }
+      .frame(width: 240, alignment: .leading).padding(14)
+    }
+  }
+}
+
+private extension EqualizerBandDefinition {
+  var deckTip: String {
+    switch filterKind {
+    case .lowShelf:
+      "Move right for fuller bass and kick drums. Move left to make room for the other song’s bass. 0 dB keeps the original sound."
+    case .peaking:
+      "Move right to bring vocals and guitars forward. Move left to soften them. 0 dB keeps the original sound."
+    case .highShelf:
+      "Move right for brighter hi-hats and shakers. Move left to soften sharp sounds. 0 dB keeps the original sound."
+    }
+  }
+}
+
 private struct DeckStrip: View {
   let side: DeckSide
   let session: DeckSession
 
+  @State private var showingEffects = false
   private var controls: DeckControls { session.mix?[side] ?? DeckControls() }
   private var active: Bool { session.isLive(side) }
   private var name: String { "Deck " + side.rawValue }
@@ -188,7 +256,7 @@ private struct DeckStrip: View {
         Spacer()
         Button("Reset") { session.edit { $0[side] = DeckControls() } }
           .buttonStyle(.borderless).disabled(!active).accessibilityLabel("Reset \(name)")
-          .help("Restore full deck volume, unmute and flatten EQ")
+          .help("Restore full deck volume, unmute, flatten EQ and clear FX")
       }
       sourceMenu
       meter
@@ -205,35 +273,88 @@ private struct DeckStrip: View {
       }.disabled(!active)
       Divider()
       HStack {
-        Text("EQUALIZER").tracking(1.2).font(.system(size: 10, weight: .bold)).foregroundStyle(.secondary)
-        Spacer()
-        Toggle("Bass cut", isOn: binding(\.bassCut)).toggleStyle(.button).controlSize(.small)
-          .accessibilityLabel("\(name) bass cut").disabled(!active)
-      }
-      ForEach(0..<3, id: \.self) { index in
-        let label = ["Low", "Mid", "High"][index]
-        let cut = controls.bassCut && index == 0
-        let gain = cut ? -12 : controls.bands[index]
-        HStack(spacing: 10) {
-          Text(label).foregroundStyle(.secondary).frame(width: 47, alignment: .leading)
-          Slider(
-            value: Binding(
-              get: { gain },
-              set: { value in
-                session.edit { $0[side].bands[index] = value }
-              }), in: -12...12, step: 0.5
-          )
-          .accessibilityLabel("\(name) \(label) EQ")
-          .accessibilityValue("\(gain) decibels")
-          .disabled(!active || cut)
-          Text(String(format: "%+.1f dB", gain)).font(.system(size: 12, design: .monospaced))
-            .frame(width: 68, alignment: .trailing)
+        Picker("\(name) controls", selection: $showingEffects) {
+          Text(controls.equalizer.isEnabled ? "EQ •" : "EQ").tag(false)
+          Text(controls.effects.echo > 0 || abs(controls.effects.filter) > 0.02 ? "FX •" : "FX").tag(true)
         }
+        .labelsHidden().pickerStyle(.segmented).frame(width: 142)
+        Spacer()
+        if showingEffects {
+          Button("Clear FX") { session.edit { $0[side].effects = DeckEffectsSettings() } }
+            .controlSize(.small).disabled(!active)
+            .accessibilityLabel("Clear \(name) effects")
+        } else {
+          Toggle("Bass cut", isOn: binding(\.bassCut)).toggleStyle(.button).controlSize(.small)
+            .accessibilityLabel("\(name) bass cut").disabled(!active)
+          EQTip(
+            deck: name, title: "Bass cut",
+            tip: "Temporarily sets Low to −12 dB so two basslines don’t compete. Turn it off to restore your previous Low setting."
+          )
+        }
+      }
+      if showingEffects {
+        effects
+      } else {
+        equalizer
       }
     }
     .tint(side.tint).padding(20).frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(panel, in: RoundedRectangle(cornerRadius: 19))
     .overlay(RoundedRectangle(cornerRadius: 19).stroke(side.tint.opacity(active ? 0.32 : 0.09)))
+  }
+
+  private var equalizer: some View {
+    ForEach(EqualizerBandCatalog.simple.indices, id: \.self) { index in
+      let band = EqualizerBandCatalog.simple[index]
+      let cut = controls.bassCut && index == 0
+      let gain = cut ? -12 : controls.bands[index]
+      HStack(spacing: 10) {
+        HStack(spacing: 4) {
+          Text(band.label).foregroundStyle(.secondary).frame(width: 33, alignment: .leading)
+          EQTip(deck: name, title: band.label, tip: band.deckTip)
+        }.frame(width: 62, alignment: .leading)
+        Slider(
+          value: Binding(
+            get: { gain },
+            set: { value in
+              session.edit { $0[side].bands[index] = value }
+            }), in: -12...12, step: 0.5
+        )
+        .accessibilityLabel("\(name) \(band.label) EQ")
+        .accessibilityHint(band.deckTip)
+        .accessibilityValue("\(gain) decibels")
+        .disabled(!active || cut)
+        Text(String(format: "%+.1f dB", gain)).font(.system(size: 12, design: .monospaced))
+          .frame(width: 68, alignment: .trailing)
+      }
+    }
+  }
+
+  @ViewBuilder private var effects: some View {
+    let fx = controls.effects
+    let label = abs(fx.filter) <= 0.02 ? "Dry" : (fx.filter < 0 ? "LP " : "HP ") + percent(abs(fx.filter))
+    HStack(spacing: 10) {
+      Text("Filter").frame(width: 62, alignment: .leading)
+      Slider(value: binding(\.effects.filter), in: -1...1)
+        .accessibilityLabel("\(name) DJ filter").accessibilityValue(label)
+        .help("Left cuts highs, right cuts lows. Click the reading to center.")
+      Button(label) { session.edit { $0[side].effects.filter = 0 } }
+        .buttonStyle(.borderless).monospacedDigit().frame(width: 68, alignment: .trailing)
+        .accessibilityLabel("Center \(name) filter").help("Return just the filter to dry")
+    }.disabled(!active)
+    HStack(spacing: 10) {
+      Text("Echo").frame(width: 62, alignment: .leading)
+      Slider(value: binding(\.effects.echo), in: 0...1)
+        .accessibilityLabel("\(name) echo amount").help("Add a 375 ms echo")
+      Text(percent(fx.echo)).monospacedDigit().frame(width: 68, alignment: .trailing)
+    }.disabled(!active)
+    HStack(spacing: 10) {
+      Text("Feedback").frame(width: 62, alignment: .leading)
+      Slider(value: binding(\.effects.feedback), in: 0...0.75)
+        .accessibilityLabel("\(name) echo feedback").accessibilityValue(percent(fx.feedback))
+        .help("At zero you hear one repeat. Raise to extend the echo.")
+      Text(percent(fx.feedback)).monospacedDigit().frame(width: 68, alignment: .trailing)
+    }.disabled(!active || fx.echo == 0)
   }
 
   private func binding<T>(_ key: WritableKeyPath<DeckControls, T>) -> Binding<T> {

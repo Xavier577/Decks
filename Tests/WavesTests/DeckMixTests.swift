@@ -215,10 +215,18 @@ private func samples(_ controller: PerAppTapController, level: Float = 0.5) -> [
   }
 
   @Test @MainActor func workspaceStartsBeforeConsent() throws {
+    HostedView.setAssistiveClient(true)
+    defer { HostedView.setAssistiveClient(false) }
     let session = DeckSession()
     let view = HostedView(DeckWorkspace(session: session).preferredColorScheme(.dark), width: 830, height: 610)
     defer { view.window.close() }
     #expect(view.height() <= 610)
+    let names = view.controlNames()
+    for side in ["A", "B"] {
+      for setting in ["Low", "Mid", "High", "Bass cut"] {
+        #expect(names.contains("Deck \(side) \(setting) help"))
+      }
+    }
     #expect(session.phase == .welcome)
     #expect(session.proposedMix == nil)
   }
@@ -490,6 +498,9 @@ extension DeckMixTests {
     #expect(session.output == "tv")
     session.edit {
       $0[.a].volume = 0.99
+      $0[.a].effects = .init(filter: -0.7, echo: 0.6)
+      $0.curve = .sharp
+      $0.setMaster(0.5)
       $0[.a].bands = [-0.5, -0.5, -0.5]
       $0[.b].volume = 0.39
       $0.move(to: 0)
@@ -506,6 +517,8 @@ extension DeckMixTests {
     #expect(session.phase == .live)
     #expect(session.output == "speaker")
     #expect(session.mix?.sessionID == before.sessionID)
+    #expect(session.mix?.curve == .sharp)
+    #expect(session.mix?.master == 0.5)
     #expect(session.mix?[.a] == before[.a])
     #expect(session.mix?[.b] == before[.b])
     #expect(session.mix?.position == 0)
@@ -518,7 +531,7 @@ extension DeckMixTests {
       if await backend.deckMix == session.mix { break }
       try await Task.sleep(for: .milliseconds(5))
     }
-    #expect(abs((samples(b).last ?? 1) - 0.195) < 0.00001)
+    #expect(abs((samples(b).last ?? 1) - 0.0975) < 0.00001)
     devices.withLock { $0[1] = "tv" }
     await session.refreshOutputs()
     #expect(session.output == "speaker")
@@ -582,5 +595,81 @@ extension DeckMixTests {
     #expect(session.mix?[.b] == before[.b])
     #expect(session.mix?.position == 0.25)
     await session.stop()
+  }
+}
+extension DeckMixTests {
+  @Test func sharpCurveAndMasterPreserveDeckLevels() async throws {
+    let engine = testEngine()
+    var mix = try pair()
+    mix[.a].volume = 0.8
+    mix.move(to: 0.25)
+    try await engine.startDecks(mix)
+    let a = try #require(await engine.controllers["a"])
+    let b = try #require(await engine.controllers["b"])
+    #expect(samples(a).last == 0.3)
+    #expect(samples(b).last == 0.125)
+    mix.curve = .sharp
+    mix.setMaster(0.5)
+    mix.setMaster(.nan)
+    try await engine.updateDecks(mix)
+    #expect(abs((samples(a).last ?? 0) - 0.18) < 0.00001)
+    #expect(samples(b).last == 0.025)
+    #expect(a.settledGainsForTesting().volume == 0.8)
+    #expect(b.settledGainsForTesting().volume == 1)
+    for step in 0...100 {
+      mix.move(to: Float(step) / 100)
+      #expect(mix.gain(.a) + mix.gain(.b) == 0.5)
+    }
+    mix.setMaster(-1)
+    try await engine.updateDecks(mix)
+    #expect(samples(a).last == 0)
+    #expect(samples(b).last == 0)
+    _ = await engine.shutdownWithResult()
+  }
+
+  @Test func soloEchoFollowsMasterAndMuteClearsTails() async throws {
+    let engine = testEngine()
+    var mix = try #require(DeckMix(nil, DeckSource(player("b", 11)), output: "speaker"))
+    try await engine.startDecks(mix)
+    let b = try #require(await engine.controllers["b"])
+    mix.setMaster(0.5)
+    mix[.b].effects = .init(echo: 1, feedback: 0.75)
+    try await engine.updateDecks(mix)
+    for _ in 0..<38 { _ = samples(b) }
+    #expect(abs((samples(b).last ?? 0) - 0.4125) < 0.00001)
+    mix[.b].muted = true
+    try await engine.updateDecks(mix)
+    #expect(samples(b).last == 0)
+    mix[.b].muted = false
+    try await engine.updateDecks(mix)
+    for _ in 0..<40 {
+      #expect(samples(b, level: 0).allSatisfy { $0 == 0 })
+    }
+    _ = await engine.shutdownWithResult()
+  }
+
+  @Test func replacementRestoresFilterAndMasterBeforeOpening() async throws {
+    let engine = testEngine()
+    var mix = try pair()
+    mix.setMaster(0.5)
+    mix[.a].effects = .init(filter: 1)
+    try await engine.startDecks(mix)
+    let oldA = try #require(await engine.controllers["a"])
+    #expect(abs(samples(oldA).last ?? 1) < 0.00001)
+    guard case .changed(let moved) = try await engine.switchDeckOutput(mix, to: "usb") else {
+      Issue.record("Expected a new output")
+      return
+    }
+    let a = try #require(await engine.controllers["a"])
+    let b = try #require(await engine.controllers["b"])
+    #expect(oldA !== a)
+    #expect(abs(samples(a).last ?? 1) < 0.00001)
+    #expect(samples(b).last == 0.125)
+    var dry = moved
+    dry[.a].effects = .init()
+    try await engine.updateDecks(dry)
+    _ = samples(a)
+    #expect(samples(a).last == 0.125)
+    _ = await engine.shutdownWithResult()
   }
 }

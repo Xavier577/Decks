@@ -25,6 +25,7 @@ struct DeckControls: Equatable, Sendable {
   var muted = false
   var bands: [Float] = [0, 0, 0]
   var bassCut = false
+  var effects = DeckEffectsSettings()
 
   var equalizer: EqualizerSettings {
     var curve = bands
@@ -33,7 +34,27 @@ struct DeckControls: Equatable, Sendable {
   }
 }
 
+enum DeckCurve: String, CaseIterable, Sendable {
+  case linear = "Linear"
+  case sharp = "Sharp"
+
+  func rightWeight(_ x: Float) -> Float {
+    switch self {
+    case .linear: x
+    case .sharp: x * x / (x * x + (1 - x) * (1 - x))
+    }
+  }
+}
+
 struct DeckMix: Equatable, Sendable {
+  var curve: DeckCurve = .linear
+  private(set) var master: Float = 1
+
+  mutating func setMaster(_ level: Float) {
+    guard level.isFinite else { return }
+    master = min(1, max(0, level))
+  }
+
   let sessionID = UUID()
   let left: DeckSource?
   let right: DeckSource?
@@ -76,12 +97,17 @@ struct DeckMix: Equatable, Sendable {
   }
 
   func source(_ side: DeckSide) -> DeckSource? { side == .a ? left : right }
-  func factor(_ side: DeckSide) -> Float { side == .a ? 1 - position : position }
+  func factor(_ side: DeckSide) -> Float {
+    let right = curve.rightWeight(position)
+    return side == .a ? 1 - right : right
+  }
 
-  func channel(for app: AudioApp) -> (side: DeckSide, factor: Float)? {
+  func gain(_ side: DeckSide) -> Float { master * factor(side) }
+
+  func channel(for app: AudioApp) -> (side: DeckSide, gain: Float)? {
     guard let candidate = DeckSource(app) else { return nil }
-    if candidate == left { return (.a, factor(.a)) }
-    if candidate == right { return (.b, factor(.b)) }
+    if candidate == left { return (.a, gain(.a)) }
+    if candidate == right { return (.b, gain(.b)) }
     return nil
   }
 }
@@ -169,15 +195,18 @@ extension WorkspaceAudioControlBackend {
     }
     deckMix = next
     // Queue attenuation ahead of increases. The two IOProcs do not share a clock.
-    let first: DeckSide = next.position >= old.position ? .a : .b
+    let first: DeckSide = next.gain(.a) <= old.gain(.a) ? .a : .b
     for side in [first, first.other] {
       let controls = next[side]
       guard let source = next.source(side),
         let index = snapshot.apps.firstIndex(where: { $0.logicalID == source.id }),
         let controller = controllers[snapshot.apps[index].id]
       else { continue }
-      if old.position != next.position {
-        controller.setDeckGain(next.factor(side))
+      if old.gain(side) != next.gain(side) {
+        controller.setDeckGain(next.gain(side))
+      }
+      if controls.effects != old[side].effects {
+        controller.setDeckEffects(controls.effects)
       }
       if controls.volume != old[side].volume || controls.muted != old[side].muted {
         controller.apply(volume: controls.volume, volumeBoost: 1, muted: controls.muted)

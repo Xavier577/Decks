@@ -10,21 +10,31 @@ Open `dist/Decks.app` from this checkout. To rebuild after source changes, quit 
 ./script/build_decks.sh --run
 ```
 
-Use `./script/build_decks.sh --stage` to prepare a separate versioned bundle in `dist/0.2.1/Decks.app` without interrupting an older live session. Quit the previous build before opening the new one.
+Use `./script/build_decks.sh --stage` to prepare a separate versioned bundle in `dist/0.3.1/Decks.app` without interrupting an older live session. Quit the previous build before opening the new one.
 
 The local script builds the SwiftPM Waves executable for this Mac, assembles a separate bundle with identifier `local.xavier577.decks` and verifies its ad hoc signature. The ordinary upstream script launches a different application. A rebuild may require macOS to ask for audio permission again.
 
 1. Play a song in YouTube Music, Spotify or another player. For a browser, pick its app name, such as Safari or Google Chrome. All playing tabs in the same browser share a deck.
 2. Click **Find sources**. Review the macOS audio request. If denied, check System Settings → Privacy & Security → Screen & System Audio Recording and relaunch Decks after changing access. Refresh with ⌘R if the source is missing.
-3. Pick an output and assign your player to either deck. Leave the other deck empty. Click **Start Deck A** or **Start Deck B** to control one player at its original volume. The unused strip and crossfader stay disabled. Try changing volume, mute and EQ. **Bass cut** temporarily sets the low shelf to −12 dB. **Reset** restores full volume, unmutes and flattens EQ.
+3. Pick an output and assign your player to either deck. Leave the other deck empty. Click **Start Deck A** or **Start Deck B** to control one player at its original volume. The unused strip and crossfader stay disabled. Try changing volume, mute and EQ. **Bass cut** temporarily sets the low shelf to −12 dB. **Reset** restores full deck volume, unmutes, flattens EQ and clears effects.
 4. To crossfade, select two different playing apps before starting and click **Start mix**. Center (⌘0) gives each deck half its base amplitude. Move left for A and right for B. Verify both endpoints and meters.
 5. With one or two decks live, turn down both outputs and choose another device in the top right. Controls pause while the new routes connect. The picker should update once all selected players have moved. Check the fader, EQ, mute and volume settings and confirm the Mac default has stayed put. If a manual switch fails, check the previous output. If recovery fails, retry or choose a working output.
 6. Disconnect the selected output during a mix. Decks follows the current macOS default once it is available. Check the output name, both volumes, EQ, mute, bass cut and crossfader position. Reconnecting the previous output should leave the mix on the working device. If the default is slow to appear, the app keeps checking. If reconnection fails, use **Retry** or choose another output. These actions keep the current mix in memory. **Bypass** and quitting end the session.
 7. Pause playback or turn the players down before **Bypass** (⇧⌘B) or quit. Either can restore native levels even if muted here. To add a second deck or change players, bypass and find sources again.
 
+## Listening pass for 0.3
+
+Start with the Mac and players turned down. Look for **LOCAL 0.3.1** in the title bar. In **EQ**, hover over ⓘ beside Low, Mid, High or Bass cut for a listening tip. Click the icon or focus it and press Space to keep the tip open. Press Escape to dismiss it. You can read these tips before starting a mix.
+
+1. On a single playing deck, select **FX**. Sweep **Filter** left to cut the highs (LP) and right to cut the lows (HP). Click its reading to return to **Dry**. Listen for clicks as you cross the center.
+2. Raise **Echo** on a vocal or short drum hit. At zero **Feedback**, listen for one repeat after 375 ms. Increase feedback for a longer decay. Mute, wait, then unmute. An old repeat should never return. Try **Clear FX** with EQ and volume adjusted. Both should stay put. A dot on a tab indicates active processing.
+3. Adjust **Master**. Both deck volume settings and the Mac volume should stay put. With two players, try **Linear** and **Sharp** at the same position. A quarter of the way from the left, B contributes 25% in Linear and 10% in Sharp. Center still gives 50% each. Check that either endpoint fully silences the other deck, including echo.
+4. Change output or disconnect the selected TV. Check the new output name and all settings, including master, curve, filter and echo. A replacement route starts with an empty delay line.
+5. Pause the players before bypassing or quitting, even if Master is at zero.
+
 ## What to check
 
-- At each endpoint, listen for a residual second copy and check that the two volume sliders stay put. Sweep quickly and slowly. Note any clicks or distortion. Avoid high levels. The app has no combined master limiter.
+- At each endpoint, listen for a residual second copy and check that the two volume sliders stay put. Sweep quickly and slowly. Note any clicks or distortion. Avoid high levels. Each channel has a sample peak limiter ahead of the fader. macOS sums the independently timed decks afterward, so their combined output can still clip.
 - Quit one player. Its replacement should require reselection. Confirm the surviving deck never jumps up. Pause both and bypass before reconnecting.
 - Check that bypass and quit restore the original sound. If audio is stuck, pause playback, quit the test copy, confirm the Mac output and reopen the affected player. Capture the exact player version, OS, output and reproduction steps with your report.
 
@@ -32,6 +42,8 @@ The local script builds the SwiftPM Waves executable for this Mac, assembles a s
 
 The local app chooses `DeckApp` through the bundle's `LocalDeckMixer` flag. `DeckSession` owns one disposable production backend, one or two confirmed process lifetimes and a coalesced control sender. `DeckMix` validates every selected route and supplies a transient multiplier to `PerAppTapController`. A replacement uses the current mix before its mute ramp opens. Startup failure and bypass use the backend's checked shutdown. Changing sources requires bypass. The backend reuses per-app output intents for live changes and verifies each route binding before committing. On a failed manual switch it attempts to restore the original routes in reverse order. When the original device disappears, the session listens for device changes and polls while waiting for the default. Recovery verifies source lifetimes and rebuilds the selected routes muted, then restores the mix after all bindings pass validation. The Mac’s own volume and default output are never written.
 
-Run `swift test --filter DeckMixTests` and `./script/audit-realtime-callback.sh` before a listening session. Synthetic tests use fixture hardware calls and the production renderer. They do not verify macOS capture permission, DRM compatibility, hardware latency, physical output switching, force-quit recovery or actual Spotify/Pear playback. Record those results using [the test card](TESTING.md).
+Only Decks installs the effects processor. It runs after EQ and before the final gain ramp. Control changes ramp over 15 ms. The echo uses a preallocated ring per channel at the tap rate and caps feedback at 75%. Muting, reaching zero gain or losing the route discards the old tail. The peak limiter has immediate attack and an 80 ms release. Both crossfader curves use complementary weights, with Master applied separately to each weight.
+
+Run `swift test --filter Deck` and `./script/audit-realtime-callback.sh` before a listening session. Synthetic tests use fixture hardware calls and the production renderer. They do not verify macOS capture permission, DRM compatibility, hardware latency, physical output switching, force-quit recovery or actual Spotify/Pear playback. Record those results using [the test card](TESTING.md).
 
 Safari sends audio through a shared system WebKit executable. The local build checks the signed WebKit process and its responsible Safari process at discovery and before tap creation. It uses an optional private macOS ownership function. If unavailable, external WebKit helpers are omitted. Run `DECKS_CHECK_SAFARI=1 swift test --filter SafariAudioTests` during Safari playback for a read-only discovery and process-resolution check. This does not create a tap.
