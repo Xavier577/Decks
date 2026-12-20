@@ -140,7 +140,10 @@ enum DeckMetadata {
   }
 
   static func read(_ player: DeckPlayer) async throws -> DeckTrack? {
-    let script = player.script
+    try interpret(await run(player.script), player: player)
+  }
+
+  static func run(_ script: String) async throws -> String {
     let output = try await Task.detached(priority: .utility) {
       let process = Process()
       let pipe = Pipe()
@@ -151,11 +154,11 @@ enum DeckMetadata {
       try process.run()
       let data = pipe.fileHandleForReading.readDataToEndOfFile()
       process.waitUntilExit()
-      guard process.terminationStatus == 0 else { throw DeckError("Player metadata unavailable") }
+      guard process.terminationStatus == 0 else { throw DeckError("Couldn’t reach the player.") }
       return String(decoding: data, as: UTF8.self)
     }.value
     try Task.checkCancellation()
-    return try interpret(output, player: player)
+    return output
   }
 
   private static func fetch(_ url: URL, limit: Int, types: Set<String>) async throws -> Data? {

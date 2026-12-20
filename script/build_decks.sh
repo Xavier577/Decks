@@ -2,10 +2,10 @@
 # Local development only. Never assemble or launch the upstream app here.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION=0.4.3
-BUILD=10
+VERSION=0.5.0
+BUILD=12
 if [ "${DECKS_STEMS:-0}" = 1 ]; then
-  BUILD=11
+  BUILD=13
 fi
 DEST="$PWD/dist"
 case "${1:-}" in
@@ -58,7 +58,7 @@ cat > "$CONTENTS/Info.plist" <<PLIST
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>LocalDeckMixer</key><true/>
   <key>NSAppleEventsUsageDescription</key>
-  <string>Decks reads the current song from selected players or YouTube Music tabs when you enable Track info.</string>
+  <string>Decks controls playback and opens saved links in selected players. It reads song details with Track info enabled and lists YouTube Music links when you choose Read tab.</string>
   <key>NSAudioCaptureUsageDescription</key>
   <string>Decks uses system audio to find playing apps and mix one or two selected players locally. No audio is saved or sent anywhere.</string>
 </dict></plist>

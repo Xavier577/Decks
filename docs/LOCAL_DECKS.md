@@ -2,7 +2,7 @@
 
 This is an ad hoc development build for the current Mac. The temporary name is Decks. It runs without the upstream mixer, updater, login item, socket, URL scheme or saved mix. Do not run two mixers against the same apps.
 
-For the optional live vocal separator, use the [Decks 0.4.3 listening test and build instructions](DECKS_STEMS.md#live-listening-test).
+For the optional live vocal separator, use the [Decks 0.5.0 listening test and build instructions](DECKS_STEMS.md#live-listening-test).
 
 ## Start
 
@@ -12,7 +12,7 @@ Open `dist/Decks.app` from this checkout. To rebuild after source changes, quit 
 ./script/build_decks.sh --run
 ```
 
-Use `./script/build_decks.sh --stage` to prepare a separate versioned bundle in `dist/0.4.3/Decks.app` without interrupting an older live session. Quit the previous build before opening the new one.
+Use `./script/build_decks.sh --stage` to prepare a separate versioned bundle in `dist/0.5.0/Decks.app` without interrupting an older live session. Quit the previous build before opening the new one.
 
 The local script builds the SwiftPM Waves executable for this Mac, assembles a separate bundle with identifier `local.xavier577.decks` and verifies its ad hoc signature. The ordinary upstream script launches a different application. A rebuild may require macOS to ask for audio permission again.
 
@@ -24,11 +24,21 @@ The local script builds the SwiftPM Waves executable for this Mac, assembles a s
 6. Disconnect the selected output during a mix. Decks follows the current macOS default once it is available. Check the output name, both volumes, EQ, mute, bass cut and crossfader position. Reconnecting the previous output should leave the mix on the working device. If the default is slow to appear, the app keeps checking. If reconnection fails, use **Retry** or choose another output. These actions keep the current mix in memory. **Bypass** and quitting end the session.
 7. Pause playback or turn the players down before **Bypass** (⇧⌘B) or quit. Either can restore native levels even if muted here. To add a second deck or change players, bypass and find sources again.
 
-## Visual listening pass for 0.4.3
+## Playback and playlists in 0.5.0
+
+1. Start a mix with Spotify Desktop and YouTube Music in Chrome or Safari. Keep one YouTube Music tab per browser. Fade out the deck you’re testing. Leave **Track info** off to check that the playback controls work independently.
+2. Test previous, play/pause and next on each live deck. Confirm only the intended player responds and the crossfader, volume, EQ and stems stay put. Pausing a source can make its audio stream disappear. If macOS drops the route, follow the recovery message.
+3. Choose **Playlists → Add link**. Name a playlist or track and paste a Spotify share URL, Spotify URI, or YouTube Music playlist or watch URL. Search by name. Spotify opens a playlist in its desktop app or plays a selected track. Opening a YouTube Music link replaces the page on that deck and can interrupt playback. Start the song in the browser if autoplay is blocked.
+4. On a YouTube Music deck, choose **Read tab** to list playlist and track links already loaded on that page. Scroll in the browser and refresh to pick up more. Use the bookmark icon to keep or remove a link. Open a second YouTube Music tab in the same browser and verify that commands are refused.
+5. Restart Decks and check your saved links. Only names and canonical IDs for explicitly saved items persist on this Mac. Chrome and Safari share the YouTube Music list. Spotify has a separate list. This build does not synchronize account libraries or enumerate tracks inside a Spotify playlist.
+
+macOS may request Automation permission for the selected player. YouTube Music transport buttons and **Read tab** also depend on the browser allowing JavaScript from Apple Events. This is a browser-wide setting. Decks does not change it. Leave it disabled if you prefer to control playback in the browser. Opening saved links and using Track info still work with Automation alone. The built-in player commands use fixed selectors and can stop working if YouTube changes its player.
+
+## Visual listening pass
 
 1. Play different songs in Chrome and Safari, assign one browser per deck and start the mix. The upper displays show 3.2 seconds of input peaks and a 32-band log-frequency spectrum. The thin meters underneath show output levels. Fading one side out keeps its input display active. Muting, pausing, switching output and bypassing should clear stale data. Reduce Motion lowers the chart update rate.
 2. Give each song at least four seconds of steady rhythm. BPM is estimated from up to twelve seconds of recent onsets. Check a known tempo, a quiet passage and a song change. Sparse or syncopated music can produce no reading, half tempo or double tempo. Decks never adjusts the speed or sync of a player.
-3. **Track info** starts off. Open one YouTube Music tab in each browser and turn it on in Decks. You can play from search, home, an album, a playlist or a watch page. Allow Decks access to the selected browsers if prompted by macOS. Decks uses tab titles and never runs JavaScript in a page. If a browser has more than one YouTube Music tab, close the extras. The title lookup retries automatically. The tab title may omit the artist or remain generic until playback starts.
+3. **Track info** starts off. Open one YouTube Music tab in each browser and turn it on in Decks. You can play from search, home, an album, a playlist or a watch page. Allow Decks access to the selected browsers if prompted by macOS. Track info uses tab titles and does not run page scripts. If a browser has more than one YouTube Music tab, close the extras. The title lookup retries automatically. The tab title may omit the artist or remain generic until playback starts.
 4. Choose **Enable with album search** for covers when a browser lacks a usable YouTube thumbnail. Decks sends just the displayed song title to `api.deezer.com` and loads a cover from Deezer's image service. The first exact title match is an estimate. Open the artist and match count below the track title to select another recording. A version such as a remix or a slowed edit must match the full title. **Enable without search** keeps the title and any provider thumbnail without using the catalog.
 5. Change songs while leaving the same search results page open. The track header should refresh in about three seconds even if an image is still loading. Turn **Track info** off to clear both headers and reset the album search option. If macOS denies access, check System Settings → Privacy & Security → Automation → Decks for the browser. Decks does not change permission settings.
 6. YouTube video IDs go to `i.ytimg.com` for thumbnails. Spotify supplies track and artist when available and sends cover IDs to `i.scdn.co`. Music supplies text only. Artwork requests use an ephemeral session. Audio and browser history stay on the Mac. Decks does not persist song titles or covers.
@@ -38,7 +48,7 @@ The visual feed copies up to two input channels into a fixed 32,768-frame ring p
 
 ## Filter, echo and master listening pass
 
-Start with the Mac and players turned down. Look for **LOCAL 0.4.3** in the title bar. In **EQ**, hover over ⓘ beside Low, Mid, High or Bass cut for a listening tip. Click the icon or focus it and press Space to keep the tip open. Press Escape to dismiss it. You can read these tips before starting a mix.
+Start with the Mac and players turned down. Look for **LOCAL 0.5.0** in the title bar. In **EQ**, hover over ⓘ beside Low, Mid, High or Bass cut for a listening tip. Click the icon or focus it and press Space to keep the tip open. Press Escape to dismiss it. You can read these tips before starting a mix.
 
 1. On a single playing deck, select **FX**. Sweep **Filter** left to cut the highs (LP) and right to cut the lows (HP). Click its reading to return to **Dry**. Listen for clicks as you cross the center.
 2. Raise **Echo** on a vocal or short drum hit. At zero **Feedback**, listen for one repeat after 375 ms. Increase feedback for a longer decay. Mute, wait, then unmute. An old repeat should never return. Try **Clear FX** with EQ and volume adjusted. Both should stay put. A dot on a tab indicates active processing.

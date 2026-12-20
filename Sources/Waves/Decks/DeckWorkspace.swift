@@ -20,7 +20,7 @@ struct DeckWorkspace: View {
       HStack(spacing: 10) {
         Image(systemName: "waveform").font(.system(size: 23, weight: .bold)).foregroundStyle(mint)
         Text("Decks").font(.system(size: 24, weight: .bold, design: .rounded))
-        Text("LOCAL  0.4.3").font(.system(size: 10, weight: .bold)).tracking(1.2)
+        Text("LOCAL  0.5.0").font(.system(size: 10, weight: .bold)).tracking(1.2)
           .padding(.horizontal, 7).padding(.vertical, 4).background(.white.opacity(0.08), in: Capsule())
         Spacer()
         Button {
@@ -327,7 +327,7 @@ private struct DeckStrip: View {
   private var name: String { "Deck " + side.rawValue }
 
   var body: some View {
-    VStack(spacing: 10) {
+    VStack(spacing: 8) {
       HStack {
         Text(name.uppercased()).tracking(1.5).font(.system(size: 12, weight: .bold)).foregroundStyle(side.tint)
         if active {
@@ -346,8 +346,12 @@ private struct DeckStrip: View {
       }
       if active {
         DeckTrackLabel(session: session, side: side, tint: side.tint)
-          .padding(8)
+          .padding(.horizontal, 8).padding(.vertical, 4)
           .help("Estimated tempo from the incoming audio. A dash means no steady beat yet.")
+        if let target = DeckTarget(session, side) {
+          DeckTransport(session: session, side: side, target: target, tint: side.tint)
+            .id(target.sessionID)
+        }
       } else {
         sourceMenu
       }
@@ -399,7 +403,7 @@ private struct DeckStrip: View {
     .onChange(of: session.enableStems, initial: true) { _, enabled in
       tab = enabled ? .stems : .eq
     }
-    .tint(side.tint).padding(15).frame(maxWidth: .infinity, maxHeight: .infinity)
+    .tint(side.tint).padding(.horizontal, 15).padding(.vertical, 11).frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(LinearGradient(colors: [side.tint.opacity(0.09), .clear], startPoint: .topLeading, endPoint: .center))
     .background(panel).clipShape(RoundedRectangle(cornerRadius: 19))
     .overlay(RoundedRectangle(cornerRadius: 19).stroke(side.tint.opacity(active ? 0.32 : 0.09)))

@@ -28,6 +28,16 @@ The local 0.4.3 build combines the visual milestone with the optional [live stem
 - [x] Apply built-in EQ curves and save, recall or delete named three-band presets across both decks.
 - [x] Include optional vocal separation, role pairing and spectral cleanup in the same local build.
 
+## v0.5 · Player controls and playlists
+
+- [x] Add previous, play/pause and next to a live Spotify Desktop or YouTube Music deck. Require a unique YouTube Music tab in the selected browser.
+- [x] Save, search and open named playlist and track links locally. Keep Spotify and YouTube Music entries separate.
+- [x] Offer an explicit scan of links on the current YouTube Music page when browser scripting is available.
+- [ ] Verify both directions of live playback, browser permission errors and paused source recovery on the listening Mac.
+- [ ] Browse signed-in libraries and playlist contents directly in Decks. Investigate provider authorization, pagination and revocation before storing account data.
+
+See the [local playback checklist](docs/LOCAL_DECKS.md#playback-and-playlists-in-050).
+
 ## Product and scope
 
 Everyday listeners who use Spotify, Pear Desktop, Music or a browser cannot easily blend two apps or change one app's tone without affecting the rest of the Mac. This companion lets them keep their existing accounts, queues and playback controls. The longer-term design has three uses — enhance a familiar track, experiment with effects, and mix two independent players. The weekend experience should prove the third, with a small part of the first.
