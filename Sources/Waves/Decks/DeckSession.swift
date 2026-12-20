@@ -11,6 +11,15 @@ final class DeckSession {
   private(set) var selections: [DeckSide: DeckSource] = [:]
   private(set) var mix: DeckMix?
   private(set) var peaks: [String: Float] = [:]
+  var enableStems = false
+  var showTrackInfo = false {
+    didSet { if !showTrackInfo { searchAlbumCovers = false } }
+  }
+  var searchAlbumCovers = false
+  var presets = DeckPresets()
+  private(set) var visuals: [DeckSide: DeckVisuals] = [:]
+  @ObservationIgnored private var visualization: Task<Void, Never>?
+  private(set) var stemStatuses: [DeckSide: DeckStemStatus] = [:]
   private(set) var message: String?
   private(set) var needsPermission = false
   private(set) var output = ""
@@ -25,7 +34,9 @@ final class DeckSession {
   @ObservationIgnored private var sender: Task<Void, Never>?
   @ObservationIgnored private var cleanup: Task<BackendShutdownResult, Never>?
 
-  init() {}
+  init(presetDefaults: UserDefaults? = nil) {
+    presets = DeckPresets(defaults: presetDefaults)
+  }
 
   // A prepared backend lets integration tests drive the same UI actions and
   // shutdown path with fixture controllers, without prompting for capture.
@@ -59,7 +70,7 @@ final class DeckSession {
       selections.keys.allSatisfy({ selection($0)?.isProducingOutput == true }),
       devices.contains(where: { $0.id == output })
     else { return nil }
-    return DeckMix(selections[.a], selections[.b], output: output)
+    return DeckMix(selections[.a], selections[.b], output: output, stemsEnabled: enableStems)
   }
 
   var soloSide: DeckSide? {
@@ -187,6 +198,8 @@ final class DeckSession {
     guard phase == .live || phase == .lost, let backend = engine, let current = mix else { return }
     let recovering = phase == .lost
     phase = .switching
+    stopVisuals()
+    stemStatuses = [:]
     pendingOutput = uid
     message = nil
     peaks = [:]
@@ -250,7 +263,26 @@ final class DeckSession {
     }
   }
 
+  private func stopVisuals() {
+    visualization?.cancel()
+    visualization = nil
+    visuals = [:]
+  }
+
   private func startMonitoring(_ backend: WorkspaceAudioControlBackend) {
+    stopVisuals()
+    if phase == .live, let mix {
+      visualization = Task { [weak self] in
+        while !Task.isCancelled {
+          let analyzers = await backend.deckAnalyzers(mix)
+          var frames: [DeckSide: DeckVisuals] = [:]
+          for (side, analyzer) in analyzers { frames[side] = await analyzer.read() }
+          guard !Task.isCancelled, self?.phase == .live, self?.engine === backend else { break }
+          if self?.visuals != frames { self?.visuals = frames }
+          try? await Task.sleep(for: .milliseconds(40))
+        }
+      }
+    }
     if outputObserver == nil {
       let events = backend.deviceChangeEvents
       outputObserver = Task { [weak self] in
@@ -275,7 +307,9 @@ final class DeckSession {
           if self.phase == .live, let mix = self.mix {
             try await backend.validateDecks(mix)
             let levels = await backend.audioLevels()
+            let statuses = mix.stemsEnabled ? await backend.deckStemStatuses(mix) : [:]
             guard !Task.isCancelled, self.phase == .live else { break }
+            if statuses != self.stemStatuses { self.stemStatuses = statuses }
             self.peaks = levels.mapValues(\.peak)
           }
           if tick % 25 == 0 && (self.phase == .ready || self.phase == .live) {
@@ -307,6 +341,7 @@ final class DeckSession {
     if let cleanup { _ = await cleanup.value; return }
     guard let backend = engine else { return }
     phase = .stopping
+    stopVisuals()
     outputObserver?.cancel()
     outputObserver = nil
     lastAutomaticTarget = nil
@@ -322,6 +357,7 @@ final class DeckSession {
     cleanup = nil
     engine = nil
     mix = nil
+    stemStatuses = [:]
     peaks = [:]
     selections = [:]
     apps = []

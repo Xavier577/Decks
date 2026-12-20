@@ -13,15 +13,41 @@ private extension DeckSide {
 struct DeckWorkspace: View {
   @Bindable var session: DeckSession
   @State private var confirmBypass = false
+  @State private var confirmTrackInfo = false
 
   var body: some View {
-    VStack(spacing: 16) {
-      HStack(spacing: 12) {
+    VStack(spacing: 12) {
+      HStack(spacing: 10) {
         Image(systemName: "waveform").font(.system(size: 23, weight: .bold)).foregroundStyle(mint)
         Text("Decks").font(.system(size: 24, weight: .bold, design: .rounded))
-        Text("LOCAL  0.3.1").font(.system(size: 10, weight: .bold)).tracking(1.2)
+        Text("LOCAL  0.4.3").font(.system(size: 10, weight: .bold)).tracking(1.2)
           .padding(.horizontal, 7).padding(.vertical, 4).background(.white.opacity(0.08), in: Capsule())
         Spacer()
+        Button {
+          if session.showTrackInfo { session.showTrackInfo = false } else { confirmTrackInfo = true }
+        } label: {
+          Label("Track info", systemImage: session.showTrackInfo ? "music.note.list" : "music.note")
+            .foregroundStyle(session.showTrackInfo ? mint : .secondary)
+        }
+        .controlSize(.small)
+        .help("Show track titles and available artwork for supported players")
+        .accessibilityValue(session.showTrackInfo ? "On" : "Off")
+        .alert("Show track info while mixing?", isPresented: $confirmTrackInfo) {
+          Button("Cancel", role: .cancel) {}
+          Button("Enable with album search") {
+            session.searchAlbumCovers = true
+            session.showTrackInfo = true
+          }
+          Button("Enable without search") { session.showTrackInfo = true }
+        } message: {
+          Text("Decks reads the selected players using macOS Automation. Keep one YouTube Music tab per browser. YouTube and Spotify receive cover IDs. Optional album search sends the song title to Deezer when a browser has no usable cover. Matches may be approximate. Audio stays on this Mac.")
+        }
+        if DeckStemModule.bundled != nil {
+          Toggle("Live stems", isOn: $session.enableStems)
+            .toggleStyle(.switch).controlSize(.small).tint(mint)
+            .disabled(session.phase != .welcome && session.phase != .ready)
+            .help("Enable before starting to separate vocals locally. Adds a short audio delay. Bypass to change.")
+        }
         Image(systemName: "hifispeaker.2").foregroundStyle(.secondary)
         Picker(
           "Deck output",
@@ -34,7 +60,7 @@ struct DeckWorkspace: View {
           }
           ForEach(session.devices) { device in Text(device.name).tag(device.id) }
         }
-        .labelsHidden().frame(width: 202).disabled(session.phase != .ready && session.phase != .live && session.phase != .lost)
+        .labelsHidden().frame(minWidth: 120, idealWidth: 176, maxWidth: 202).disabled(session.phase != .ready && session.phase != .live && session.phase != .lost)
         .help("Move the active decks together. If this output disconnects, Decks uses the Mac default.")
         Button {
           Task { await session.discover() }
@@ -49,24 +75,56 @@ struct DeckWorkspace: View {
       }
       blend
       HStack(spacing: 15) {
-        Image(systemName: session.message != nil ? "info.circle" : "music.note")
-          .foregroundStyle(.secondary).font(.title3)
-        Text(session.message ?? instruction)
-          .font(.system(size: 13)).foregroundStyle(.white.opacity(0.8))
-          .lineLimit(3).fixedSize(horizontal: false, vertical: true)
-          .frame(maxWidth: .infinity, alignment: .leading)
+        if session.canCrossfade, let mix = session.mix, mix.stemsEnabled {
+          stemPairing(mix)
+        } else {
+          Image(systemName: session.message != nil ? "info.circle" : "music.note")
+            .foregroundStyle(.secondary).font(.title3)
+          Text(session.message ?? instruction)
+            .font(.system(size: 13)).foregroundStyle(.white.opacity(0.8))
+            .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
         action
       }
       .frame(minHeight: 48)
     }
-    .padding(.horizontal, 26).padding(.top, 30).padding(.bottom, 20)
-    .background(Color(white: 0.065).ignoresSafeArea())
+    .padding(.horizontal, 20).padding(.top, 23).padding(.bottom, 12)
+    .background(LinearGradient(colors: [Color(red: 0.078, green: 0.086, blue: 0.11), Color(white: 0.045)], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
     .alert("Return to normal audio?", isPresented: $confirmBypass) {
       Button("Cancel", role: .cancel) {}
       Button("Bypass") { Task { await session.stop() } }
     } message: {
       Text("This restores the original player volume, even if muted here. Pause playback first if needed.")
     }
+  }
+
+  private func stemPairing(_ mix: DeckMix) -> some View {
+    let available = DeckSide.allCases.allSatisfy { session.stemStatuses[$0]?.canSeparate == true }
+    return HStack(spacing: 10) {
+      ForEach([DeckSide.b, .a]) { side in
+        let label = side == .b ? "A instrumental + B vocals" : "A vocals + B instrumental"
+        let active = mix[side].stems == .solo && mix[side.other].stems == .instrumental
+        stemButton(label, selected: active, tint: side.tint) {
+          session.edit { $0.pairStems(vocalsOn: side) }
+        }
+        .disabled(!available)
+        .help("Set both stems and center the crossfader. Keeps deck volumes, mutes, EQ and FX.")
+      }
+      Spacer()
+      Text(session.message ?? pairingHint(mix))
+        .font(.caption).foregroundStyle(.secondary).lineLimit(3)
+    }
+  }
+
+  private func pairingHint(_ mix: DeckMix) -> String {
+    if mix.master == 0 { return "Master is at zero." }
+    for side in DeckSide.allCases {
+      if mix[side].muted { return "Deck \(side.rawValue) is muted." }
+      if mix[side].volume == 0 { return "Deck \(side.rawValue) volume is at zero." }
+      if mix.factor(side) == 0 { return "Deck \(side.rawValue) is faded out." }
+    }
+    return "Pairing centers the crossfader."
   }
 
   private var instruction: String {
@@ -94,7 +152,9 @@ struct DeckWorkspace: View {
     case .switching:
       "Switching to \(session.devices.first { $0.id == session.pendingOutput }?.name ?? "the new output")… Controls will return when routing is verified."
     case .live:
-      if let side = session.soloSide {
+      if session.enableStems {
+        "Select Stems and try Instrumental to reduce vocals. Original brings the whole song back."
+      } else if let side = session.soloSide {
         "Deck \(side.rawValue) is live. Try EQ and FX here. Bypass to change players or add a second deck."
       } else {
         "Mixing live. Change output above or bypass to change players. Quitting restores the original levels."
@@ -183,13 +243,29 @@ struct DeckWorkspace: View {
         contribution(.b, value: b)
       }
     }
-    .padding(19).background(panel, in: RoundedRectangle(cornerRadius: 17))
+    .padding(.horizontal, 18).padding(.vertical, 13).background(panel, in: RoundedRectangle(cornerRadius: 17))
   }
 
   private func contribution(_ side: DeckSide, value: Float) -> some View {
     Text("\(side.rawValue)  \(percent(value))").font(.system(size: 15, weight: .semibold, design: .monospaced))
       .foregroundStyle(side.tint).frame(width: 74)
   }
+}
+
+@MainActor private func stemButton(_ label: String, selected: Bool, tint: Color, action: @escaping () -> Void) -> some View {
+  Button(action: action) {
+    HStack(spacing: 5) {
+      if selected { Image(systemName: "checkmark") }
+      Text(label)
+    }
+    .font(.system(size: 12, weight: .medium))
+    .foregroundStyle(selected ? tint : .white)
+    .padding(.horizontal, 10).frame(height: 26)
+    .background(selected ? tint.opacity(0.16) : .white.opacity(0.08), in: RoundedRectangle(cornerRadius: 7))
+  }
+  .buttonStyle(.plain)
+  .accessibilityLabel(label)
+  .accessibilityAddTraits(selected ? .isSelected : [])
 }
 
 private func percent(_ value: Float) -> String {
@@ -244,21 +320,38 @@ private struct DeckStrip: View {
   let side: DeckSide
   let session: DeckSession
 
-  @State private var showingEffects = false
+  private enum Tab { case eq, fx, stems }
+  @State private var tab: Tab = .eq
   private var controls: DeckControls { session.mix?[side] ?? DeckControls() }
   private var active: Bool { session.isLive(side) }
   private var name: String { "Deck " + side.rawValue }
 
   var body: some View {
-    VStack(spacing: 15) {
+    VStack(spacing: 10) {
       HStack {
         Text(name.uppercased()).tracking(1.5).font(.system(size: 12, weight: .bold)).foregroundStyle(side.tint)
+        if active {
+          Text(controls.muted ? "MUTED" : "LIVE").font(.system(size: 9, weight: .bold))
+            .foregroundStyle(controls.muted ? .white : side.tint).padding(.horizontal, 6).padding(.vertical, 3)
+            .background(side.tint.opacity(0.12), in: Capsule())
+        }
         Spacer()
+        if session.enableStems && active {
+          stemStatus
+        }
+        DeckPresetMenu(session: session, side: side)
         Button("Reset") { session.edit { $0[side] = DeckControls() } }
           .buttonStyle(.borderless).disabled(!active).accessibilityLabel("Reset \(name)")
-          .help("Restore full deck volume, unmute, flatten EQ and clear FX")
+          .help("Restore full deck volume, unmute, flatten EQ, clear FX and restore both stems")
       }
-      sourceMenu
+      if active {
+        DeckTrackLabel(session: session, side: side, tint: side.tint)
+          .padding(8)
+          .help("Estimated tempo from the incoming audio. A dash means no steady beat yet.")
+      } else {
+        sourceMenu
+      }
+      DeckDisplay(side: side, session: session, tint: side.tint)
       meter
       HStack(spacing: 10) {
         Text("Volume").frame(width: 54, alignment: .leading)
@@ -273,13 +366,18 @@ private struct DeckStrip: View {
       }.disabled(!active)
       Divider()
       HStack {
-        Picker("\(name) controls", selection: $showingEffects) {
-          Text(controls.equalizer.isEnabled ? "EQ •" : "EQ").tag(false)
-          Text(controls.effects.echo > 0 || abs(controls.effects.filter) > 0.02 ? "FX •" : "FX").tag(true)
+        Picker("\(name) controls", selection: $tab) {
+          Text(controls.equalizer.isEnabled ? "EQ •" : "EQ").tag(Tab.eq)
+          Text(controls.effects.echo > 0 || abs(controls.effects.filter) > 0.02 ? "FX •" : "FX").tag(Tab.fx)
+          if session.enableStems { Text(controls.stems == .original ? "Stems" : "Stems •").tag(Tab.stems) }
         }
-        .labelsHidden().pickerStyle(.segmented).frame(width: 142)
+        .labelsHidden().pickerStyle(.segmented).frame(width: session.enableStems ? 184 : 142)
         Spacer()
-        if showingEffects {
+        if tab == .stems {
+          Button("Original") { session.edit { $0[side].stems = .original } }
+            .controlSize(.small).disabled(!active || controls.stems == .original)
+            .accessibilityLabel("Restore both stems on \(name)")
+        } else if tab == .fx {
           Button("Clear FX") { session.edit { $0[side].effects = DeckEffectsSettings() } }
             .controlSize(.small).disabled(!active)
             .accessibilityLabel("Clear \(name) effects")
@@ -292,15 +390,64 @@ private struct DeckStrip: View {
           )
         }
       }
-      if showingEffects {
-        effects
-      } else {
-        equalizer
+      switch tab {
+      case .eq: equalizer
+      case .fx: effects
+      case .stems: stems
       }
     }
-    .tint(side.tint).padding(20).frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(panel, in: RoundedRectangle(cornerRadius: 19))
+    .onChange(of: session.enableStems, initial: true) { _, enabled in
+      tab = enabled ? .stems : .eq
+    }
+    .tint(side.tint).padding(15).frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background(LinearGradient(colors: [side.tint.opacity(0.09), .clear], startPoint: .topLeading, endPoint: .center))
+    .background(panel).clipShape(RoundedRectangle(cornerRadius: 19))
     .overlay(RoundedRectangle(cornerRadius: 19).stroke(side.tint.opacity(active ? 0.32 : 0.09)))
+  }
+
+  private var canEditStems: Bool {
+    guard active, let status = session.stemStatuses[side] else { return false }
+    return status.canSeparate
+  }
+
+  @ViewBuilder private var stemStatus: some View {
+    let status = session.stemStatuses[side] ?? DeckStemStatus(state: .priming)
+    let message: String =
+      switch status.state {
+      case .unavailable: controls.stems == .original ? "Stems unavailable" : "No stems · Try Original"
+      case .failed: "Stems failed · Try Original"
+      case .priming: controls.muted ? "Stems paused" : "Preparing stems…"
+      case .fallback: "Late · Stems fading"
+      case .ready: status.misses == 0 ? "Stems ready" : "Stems · \(status.misses) late"
+      }
+    Text(message).font(.caption).lineLimit(1)
+      .foregroundStyle(status.state == .ready ? side.tint : amber)
+      .help("Late blocks fade the isolated part out. Original restores the full song. Use a 44.1 or 48 kHz stereo output.")
+  }
+
+  @ViewBuilder private var stems: some View {
+    stemSlider("Vocals", level: binding(\.stems.vocals), tip: "Turn down the singer. Some vocals or reverb may remain.")
+    stemSlider("Backing", level: binding(\.stems.backing), tip: "Lower the backing to focus on vocals. Some instruments may remain.")
+    HStack(spacing: 8) {
+      stemButton("Instrumental", selected: controls.stems == .instrumental, tint: side.tint) { session.edit { $0[side].stems = .instrumental } }
+        .accessibilityLabel("\(name) instrumental")
+        .help("Remove the vocal estimate while keeping the backing")
+      stemButton("Vocals only", selected: controls.stems == .solo, tint: side.tint) { session.edit { $0[side].stems = .solo } }
+        .accessibilityLabel("\(name) vocals only")
+        .help("Focus on the voice and reduce residual backing. Quiet vocals may also soften.")
+      Spacer()
+    }.disabled(!canEditStems)
+  }
+
+  private func stemSlider(_ label: String, level: Binding<Float>, tip: String) -> some View {
+    HStack(spacing: 8) {
+      Text(label).frame(width: 50, alignment: .leading)
+      EQTip(deck: name, title: label, tip: tip)
+      Slider(value: level, in: 0...1)
+        .accessibilityLabel("\(name) \(label) level")
+        .accessibilityValue(percent(level.wrappedValue)).disabled(!canEditStems)
+      Text(percent(level.wrappedValue)).monospacedDigit().frame(width: 46, alignment: .trailing)
+    }
   }
 
   private var equalizer: some View {
@@ -380,17 +527,8 @@ private struct DeckStrip: View {
         Button("Clear selection") { session.select(nil, for: side) }
       }
     } label: {
-      HStack(spacing: 10) {
-        if let data = current?.iconTIFFData, let icon = NSImage(data: data) {
-          Image(nsImage: icon).resizable().frame(width: 32, height: 32)
-        } else {
-          Image(systemName: "music.note").font(.title3).foregroundStyle(side.tint)
-            .frame(width: 32, height: 32).background(side.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
-        }
-        Text(current?.displayName ?? (session.phase == .live ? "Unused deck" : "Choose a player")).font(.system(size: 17, weight: .semibold)).lineLimit(1)
-        Spacer()
-        if active { Text("LIVE").font(.caption.bold()).foregroundStyle(side.tint) } else { Image(systemName: "chevron.down").foregroundStyle(.secondary) }
-      }.padding(11).background(.black.opacity(0.24), in: RoundedRectangle(cornerRadius: 12))
+      DeckTrackLabel(session: session, side: side, tint: side.tint)
+        .padding(8).background(.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 10))
     }
     .menuStyle(.borderlessButton).menuIndicator(.hidden)
     .disabled(session.phase != .ready || session.needsPermission)

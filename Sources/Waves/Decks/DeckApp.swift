@@ -3,7 +3,7 @@ import SwiftUI
 
 @MainActor
 final class DeckDelegate: NSObject, NSApplicationDelegate {
-  let session = DeckSession()
+  let session = DeckSession(presetDefaults: .standard)
   private var quitting = false
 
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
@@ -40,7 +40,7 @@ struct DeckApp: App {
         .frame(minWidth: 830, minHeight: 610)
     }
     .windowStyle(.hiddenTitleBar)
-    .defaultSize(width: 920, height: 660)
+    .defaultSize(width: 1040, height: 740)
     .windowResizability(.contentMinSize)
     .commands { CommandGroup(replacing: .newItem) {} }
   }

@@ -16,6 +16,18 @@
 
 The [baseline](docs/BASELINE.md) records what ran. The [architecture walkthrough](docs/ARCHITECTURE.md) follows the existing signal. The [testing card](docs/TESTING.md) defines acceptance checks.
 
+## v0.4 · Visual experience
+
+The local 0.4.3 build combines the visual milestone with the optional [live stems experiment](docs/DECKS_STEMS.md). The following implementation checks are separate from hands-on device and release acceptance. See the [listening guide](docs/LOCAL_DECKS.md) for a two-player walkthrough.
+
+- [x] Scroll the last 3.2 seconds of incoming audio independently on A and B.
+- [x] Show a 32-band spectrum per source using off-thread Accelerate FFT analysis.
+- [x] Offer opt-in track metadata and provider artwork where available, falling back to the player icon.
+- [x] Estimate BPM from onsets on each input and leave uncertain readings blank.
+- [x] Redesign the two-deck workspace around track headers, visual monitors and a shared crossfader.
+- [x] Apply built-in EQ curves and save, recall or delete named three-band presets across both decks.
+- [x] Include optional vocal separation, role pairing and spectral cleanup in the same local build.
+
 ## Product and scope
 
 Everyday listeners who use Spotify, Pear Desktop, Music or a browser cannot easily blend two apps or change one app's tone without affecting the rest of the Mac. This companion lets them keep their existing accounts, queues and playback controls. The longer-term design has three uses — enhance a familiar track, experiment with effects, and mix two independent players. The weekend experience should prove the third, with a small part of the first.

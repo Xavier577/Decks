@@ -2,7 +2,11 @@
 # Local development only. Never assemble or launch the upstream app here.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION=0.3.1
+VERSION=0.4.3
+BUILD=10
+if [ "${DECKS_STEMS:-0}" = 1 ]; then
+  BUILD=11
+fi
 DEST="$PWD/dist"
 case "${1:-}" in
   ""|--run) ;;
@@ -37,6 +41,9 @@ ditto "$BIN/Sparkle.framework" "$CONTENTS/Frameworks/Sparkle.framework"
 cp LICENSE "$CONTENTS/Resources/Waves-LICENSE.txt"
 cp .build/checkouts/Sparkle/LICENSE "$CONTENTS/Resources/Sparkle-LICENSE.txt"
 cp PrivacyInfo.xcprivacy "$CONTENTS/Resources/"
+if [ "${DECKS_STEMS:-0}" = 1 ]; then
+  bash script/live-stems/build.sh "$CONTENTS"
+fi
 cat > "$CONTENTS/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -46,10 +53,12 @@ cat > "$CONTENTS/Info.plist" <<PLIST
   <key>CFBundleIdentifier</key><string>local.xavier577.decks</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
-  <key>CFBundleVersion</key><string>5</string>
+  <key>CFBundleVersion</key><string>$BUILD</string>
   <key>LSMinimumSystemVersion</key><string>14.2</string>
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>LocalDeckMixer</key><true/>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>Decks reads the current song from selected players or YouTube Music tabs when you enable Track info.</string>
   <key>NSAudioCaptureUsageDescription</key>
   <string>Decks uses system audio to find playing apps and mix one or two selected players locally. No audio is saved or sent anywhere.</string>
 </dict></plist>

@@ -77,4 +77,14 @@ AudioBufferList *WavesOutputChannelMapPrepare(WavesOutputChannelMap *map, const 
 /// channels into `output` and silences every other channel.
 void WavesOutputChannelMapWrite(const WavesOutputChannelMap *map, AudioBufferList *output);
 
+// Single producer (tap) and single consumer (deck analyzer). Interleaved
+// stereo output, with a bounded backlog. Allocation only at route setup.
+typedef struct DeckSamples DeckSamples;
+DeckSamples *DeckSamplesCreate(void);
+void DeckSamplesDestroy(DeckSamples *samples);
+void DeckSamplesPush(DeckSamples *samples, const void *left, const void *right,
+                     uint32_t stride, uint32_t frames, uint32_t kind);
+uint32_t DeckSamplesTake(DeckSamples *samples, float *output, uint32_t capacity,
+                         bool *discontinuity);
+
 #endif

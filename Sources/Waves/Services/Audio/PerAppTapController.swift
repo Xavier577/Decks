@@ -89,11 +89,38 @@ final class PerAppTapController: @unchecked Sendable {
   private var adaptiveGain: Float
   private var deckGain: Float = 1
   private var deckEffects: DeckEffectsDSP?
+  private(set) var deckAnalyzer: DeckAnalyzer?
+  private var deckSamples: DeckSampleBuffer?
+  // The backend reads the monitor, the serial callback owns the render reference.
+  private var stemMonitor: DeckStemProcessor?
+  private var stemRenderer: DeckStemProcessor?
+  private var stemLevels = DeckStemLevels.original
+  var stemStatus: DeckStemStatus? { stemMonitor?.status }
+
+  func installDeckStems(_ levels: DeckStemLevels, module: DeckStemModule? = .bundled) {
+    let processor = module.flatMap { DeckStemProcessor(module: $0, format: audioFormatPlan) }
+    stemMonitor = processor
+    callbackQueue.async { [weak self] in
+      self?.stemRenderer = processor
+      self?.stemLevels = levels
+    }
+  }
+
+  func setStemLevels(_ levels: DeckStemLevels) {
+    guard levels.vocals.isFinite, levels.backing.isFinite else { return }
+    let safe = DeckStemLevels(vocals: min(1, max(0, levels.vocals)), backing: min(1, max(0, levels.backing)))
+    callbackQueue.async { [weak self] in self?.stemLevels = safe }
+  }
 
   // Allocate delay storage on the control side, before the route is audible.
   func installDeckEffects(_ settings: DeckEffectsSettings) {
     let processor = DeckEffectsDSP(format: audioFormatPlan, settings: settings)
-    callbackQueue.async { [weak self] in self?.deckEffects = processor }
+    let analyzer = DeckAnalyzer(audioFormatPlan)
+    deckAnalyzer = analyzer
+    callbackQueue.async { [weak self] in
+      self?.deckEffects = processor
+      self?.deckSamples = analyzer?.buffer
+    }
   }
 
   func setDeckEffects(_ settings: DeckEffectsSettings) {
@@ -1150,6 +1177,7 @@ final class PerAppTapController: @unchecked Sendable {
     }
     guard let tapLayoutOutput, validatesCallbackGeometry(inputData, outputData: tapLayoutOutput) else {
       stateBox.flagGeometryMismatch()
+      stemRenderer?.reset()
       deckEffects?.reset()
       zeroOutput(outOutputData)
       return
@@ -1213,7 +1241,7 @@ final class PerAppTapController: @unchecked Sendable {
   // REALTIME_CALLBACK_AUDIT_END validatesCallbackGeometry
 
   // REALTIME_CALLBACK_AUDIT_BEGIN renderTappedAudio
-  /// The chain, in order: EQ headroom, the per-app and managed-audio EQs, the
+  /// The chain, in order: optional stems, EQ headroom, the per-app and managed-audio EQs, the
   /// optional deck effects and peak limiter, adaptive analysis, then the
   /// ramped output gain. Analysis and the source meter read the signal
   /// before the user's fader; the level meter reads the final output, which is
@@ -1224,6 +1252,7 @@ final class PerAppTapController: @unchecked Sendable {
   ) {
     let state = stateBox.read()
     guard state.isActive != 0, let inputData else {
+      stemRenderer?.reset()
       deckEffects?.reset()
       stateBox.clearLevels()
       zeroOutput(outputData)
@@ -1244,7 +1273,10 @@ final class PerAppTapController: @unchecked Sendable {
     let muteStart = renderedMuteGain
     let muteEnd = isMuted ? max(0, muteStart - muteStep) : min(1, muteStart + muteStep)
     let levelStart = renderedLevelGain
-    let requestedLevel = state.volume * state.volumeBoost * adaptiveGain * deckGain
+    // A replacement route may lack the separator. Only the level common
+    // to both stems is safe to play dry, just as for a late prediction.
+    let common = stemRenderer == nil ? min(stemLevels.vocals, stemLevels.backing) : 1
+    let requestedLevel = state.volume * state.volumeBoost * adaptiveGain * deckGain * common
     // Volume and boost are sanitized on write; this keeps a bad value from
     // ever reaching the samples as a NaN or a jump. While a mute is still
     // fading, the level may fall but not rise, so the fade only goes down.
@@ -1269,7 +1301,20 @@ final class PerAppTapController: @unchecked Sendable {
       muteEnd != muteStart
       ? Int((abs(muteEnd - muteStart) * muteRampFrameCount).rounded(.up))
       : frameCount
-    guard outputGainStart != 0 || outputGainEnd != 0 else {
+    // Keep the muted side of a crossfade time-aligned. Explicit mute discards
+    // stem history. All downstream gain and mute ramps remain authoritative.
+    let inputOffset = tapInputStreamOffset
+    let silent = outputGainStart == 0 && outputGainEnd == 0
+    // Show the incoming track even at a silent crossfader endpoint.
+    if !isMuted { deckSamples?.push(inputBuffers, offset: inputOffset, frames: frameCount) }
+    let renderedStems =
+      !(silent && isMuted)
+      && stemRenderer?.render(
+        input: inputBuffers, offset: inputOffset, output: outputBuffers,
+        frames: frameCount, levels: stemLevels
+      ) == true
+    if isMuted && muteEnd == 0 { stemRenderer?.reset() }
+    if silent {
       deckEffects?.reset()
       stateBox.clearLevels()
       zeroOutput(outputData)
@@ -1293,7 +1338,6 @@ final class PerAppTapController: @unchecked Sendable {
     var finalSum: Float = 0
     var finalSampleCount: UInt32 = 0
     var channelOffset = 0
-    let inputOffset = tapInputStreamOffset
     let sampleFormat = audioFormatPlan.sampleFormat
 
     for index in 0..<outputBuffers.count {
@@ -1317,7 +1361,7 @@ final class PerAppTapController: @unchecked Sendable {
       let copyByteCount = min(Int(inputBuffer.mDataByteSize), outputByteCount)
       guard copyByteCount > 0 else { continue }
 
-      memcpy(outputPointer, inputPointer, copyByteCount)
+      if !renderedStems { memcpy(outputPointer, inputPointer, copyByteCount) }
       if outputByteCount > copyByteCount {
         memset(outputPointer.advanced(by: copyByteCount), 0, outputByteCount - copyByteCount)
       }

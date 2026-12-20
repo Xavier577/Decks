@@ -673,3 +673,215 @@ extension DeckMixTests {
     _ = await engine.shutdownWithResult()
   }
 }
+extension DeckMixTests {
+  @Test @MainActor func stemsAreOptInAndCarryAcrossReplacement() async throws {
+    let backend = testEngine()
+    let snapshot = await backend.currentSnapshot()
+    let session = DeckSession(
+      readyBackend: backend, snapshot: snapshot,
+      output: AudioDevice(id: "speaker", name: "Test", kind: .builtInOutput),
+      alternatives: [AudioDevice(id: "usb", name: "USB", kind: .unknown)]
+    )
+    session.select(snapshot.apps[0], for: .a)
+    #expect(session.proposedMix?.stemsEnabled == false)
+    session.enableStems = true
+    await session.startMix()
+    let mix = try #require(session.mix)
+    #expect(mix.stemsEnabled)
+    #expect(mix[.a].stems == .original)
+    // No optional library in the ordinary SwiftPM test executable.
+    #expect(await backend.deckStemStatuses(mix)[.a]?.state == .unavailable)
+    session.edit { $0[.a].stems = .instrumental }
+    session.selectOutput("usb")
+    try await settle(session)
+    #expect(session.output == "usb")
+    #expect(session.mix?[.a].stems == .instrumental)
+    #expect(await backend.deckMix == session.mix)
+    let a = try #require(await backend.controllers["a"])
+    #expect(samples(a).allSatisfy { $0 == 0 })
+    a.setStemLevels(.solo)
+    #expect(samples(a).allSatisfy { $0 == 0 })
+    a.setStemLevels(.init(vocals: 0.25, backing: 0.8))
+    #expect(samples(a).last == 0.125)
+    a.setStemLevels(.original)
+    #expect(samples(a).last == 0.5)
+    await session.stop()
+  }
+
+  @Test func stemPairingCentersBothWaysAndPreservesControls() throws {
+    let a = DeckSource(player("a", 10))
+    let b = DeckSource(player("b", 11))
+    var mix = try #require(DeckMix(a, b, output: "speaker", stemsEnabled: true))
+    mix.curve = .sharp
+    mix.setMaster(0.65)
+    mix[.a].volume = 0.39
+    mix[.a].bands[0] = -6
+    mix[.b].effects.echo = 0.2
+    mix[.b].muted = true
+    for side in [DeckSide.b, .a] {
+      mix.move(to: side == .b ? 1 : 0)
+      var expected = mix
+      expected.move(to: 0.5)
+      expected[side].stems = .solo
+      expected[side.other].stems = .instrumental
+      mix.pairStems(vocalsOn: side)
+      #expect(mix == expected)
+      #expect(mix.factor(.a) == 0.5 && mix.factor(.b) == 0.5)
+    }
+    for original in [try pair(), try #require(DeckMix(a, nil, output: "speaker", stemsEnabled: true))] {
+      var unchanged = original
+      unchanged.pairStems(vocalsOn: .b)
+      #expect(unchanged == original)
+    }
+  }
+
+  @Test @MainActor func liveStemPairFitsSmallWindow() async throws {
+    let backend = testEngine()
+    let snapshot = await backend.currentSnapshot()
+    let session = DeckSession(
+      readyBackend: backend, snapshot: snapshot,
+      output: AudioDevice(id: "speaker", name: "Test", kind: .builtInOutput)
+    )
+    session.select(snapshot.apps[0], for: .a)
+    session.select(snapshot.apps[1], for: .b)
+    session.enableStems = true
+    await session.startMix()
+    session.edit { $0.pairStems(vocalsOn: .b) }
+    HostedView.setAssistiveClient(true)
+    defer { HostedView.setAssistiveClient(false) }
+    let view = HostedView(DeckWorkspace(session: session).preferredColorScheme(.dark), width: 830, height: 610)
+    defer { view.close() }
+    #expect(view.height() <= 610)
+    let names = view.controlNames()
+    #expect(names.contains("A instrumental + B vocals"))
+    #expect(names.contains("A vocals + B instrumental"))
+    #expect(names.contains("Deck A EQ presets"))
+    #expect(names.contains("Track info"))
+    if let path = ProcessInfo.processInfo.environment["DECKS_QA_OUTPUT"] {
+      let content = try #require(view.window.contentView)
+      let bitmap = try #require(content.bitmapImageRepForCachingDisplay(in: content.bounds))
+      content.cacheDisplay(in: content.bounds, to: bitmap)
+      let data = try #require(bitmap.representation(using: .png, properties: [:]))
+      try data.write(to: URL(fileURLWithPath: path).appendingPathComponent("paired.png"))
+    }
+    await session.stop()
+  }
+
+  @Test @MainActor func stemViewFitsSmallWindow() throws {
+    HostedView.setAssistiveClient(true)
+    defer { HostedView.setAssistiveClient(false) }
+    let session = DeckSession()
+    session.enableStems = true
+    let view = HostedView(DeckWorkspace(session: session).preferredColorScheme(.dark), width: 830, height: 610)
+    defer { view.close() }
+    #expect(view.height() <= 610)
+    let names = view.controlNames()
+    for side in ["A", "B"] {
+      #expect(names.contains("Deck \(side) instrumental"))
+      #expect(names.contains("Deck \(side) vocals only"))
+    }
+  }
+
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["DECKS_STEM_TEST_CONTENTS"] != nil))
+  func liveStemPairSwapsIndependentTapOutputs() async throws {
+    let path = try #require(ProcessInfo.processInfo.environment["DECKS_STEM_TEST_CONTENTS"])
+    let module = try #require(DeckStemModule(contents: URL(fileURLWithPath: path)))
+    let backend = testEngine()
+    var mix = try #require(DeckMix(DeckSource(player("a", 10)), DeckSource(player("b", 11)), output: "speaker", stemsEnabled: true))
+    mix.move(to: 1)
+    try await backend.startDecks(mix)
+    let a = try #require(await backend.controllers["a"])
+    let b = try #require(await backend.controllers["b"])
+    a.installDeckStems(.original, module: module)
+    b.installDeckStems(.original, module: module)
+    // DC is backing, so it must pass only on the instrumental deck.
+    for side in [DeckSide.b, .a] {
+      mix.pairStems(vocalsOn: side)
+      try await backend.updateDecks(mix)
+      var matched = 0
+      for _ in 0..<20 {
+        let left = try #require(samples(a, level: 0.25).last)
+        let right = try #require(samples(b, level: 0.4).last)
+        let vocal = side == .b ? right : left
+        let bed = side == .b ? left : right
+        if abs(vocal) < 0.01 && abs(bed - (side == .b ? 0.125 : 0.2)) < 0.01 { matched += 1 }
+        try await Task.sleep(for: .milliseconds(20))
+      }
+      #expect(matched >= 10)
+    }
+    mix[.a].stems = .original
+    try await backend.updateDecks(mix)
+    #expect(samples(a, level: 0.25).last == 0.125)
+    #expect(mix[.b].stems == .instrumental)
+    _ = await backend.shutdownWithResult()
+  }
+
+  // Run with DECKS_STEM_TEST_CONTENTS pointing to a local research bundle's
+  // Contents directory. No audio device, running player or capture required.
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["DECKS_STEM_TEST_CONTENTS"] != nil))
+  func localStemModuleDrivesTheProductionTap() async throws {
+    let path = try #require(ProcessInfo.processInfo.environment["DECKS_STEM_TEST_CONTENTS"])
+    let module = try #require(DeckStemModule(contents: URL(fileURLWithPath: path)))
+    let backend = testEngine()
+    var mix = try #require(DeckMix(DeckSource(player("a", 10)), nil, output: "speaker", stemsEnabled: true))
+    try await backend.startDecks(mix)
+    let a = try #require(await backend.controllers["a"])
+    a.installDeckStems(.original, module: module)
+    #expect(samples(a).allSatisfy { $0 == 0 })
+    for _ in 0..<12 {
+      try await Task.sleep(for: .milliseconds(20))
+      _ = samples(a)
+    }
+    #expect(samples(a).last == 0.5)
+    mix[.a].stems = DeckStemLevels(vocals: 0, backing: 0)
+    try await backend.updateDecks(mix)
+    var suppressed = 0
+    for _ in 0..<20 {
+      try await Task.sleep(for: .milliseconds(20))
+      let output = samples(a)
+      #expect(output.allSatisfy { $0.isFinite })
+      if abs(output.last ?? 1) < 0.0001 { suppressed += 1 }
+    }
+    #expect(suppressed > 10)
+    mix[.a].stems = .instrumental
+    mix[.a].muted = true
+    try await backend.updateDecks(mix)
+    #expect(samples(a).last == 0)
+    #expect(samples(a).allSatisfy { $0 == 0 })
+    mix[.a].muted = false
+    mix[.a].stems = .original
+    try await backend.updateDecks(mix)
+    for _ in 0..<6 {
+      try await Task.sleep(for: .milliseconds(20))
+      #expect(samples(a, level: 0).allSatisfy { $0 == 0 })
+    }
+    _ = await backend.shutdownWithResult()
+  }
+}
+extension DeckMixTests {
+  @Test @MainActor func deckVisualsFollowBothLiveTapsAndStopOnBypass() async throws {
+    let backend = testEngine()
+    let snapshot = await backend.currentSnapshot()
+    let session = DeckSession(
+      readyBackend: backend, snapshot: snapshot,
+      output: AudioDevice(id: "speaker", name: "Test", kind: .builtInOutput))
+    session.select(snapshot.apps[0], for: .a)
+    session.select(snapshot.apps[1], for: .b)
+    await session.startMix()
+    session.edit { $0.move(to: 0) }
+    let a = try #require(await backend.controllers["a"])
+    let b = try #require(await backend.controllers["b"])
+    for _ in 0..<60 {
+      _ = samples(a, level: 0.2)
+      _ = samples(b, level: 0.8)
+      try await Task.sleep(for: .milliseconds(10))
+      if session.visuals[.a]?.waveform.last == 0.2 && session.visuals[.b]?.waveform.last == 0.8 { break }
+    }
+    #expect(session.visuals[.a]?.waveform.last == 0.2)
+    #expect(session.visuals[.b]?.waveform.last == 0.8)
+    #expect(samples(b).last == 0)
+    await session.stop()
+    #expect(session.visuals.isEmpty)
+    #expect(!session.showTrackInfo)
+  }
+}

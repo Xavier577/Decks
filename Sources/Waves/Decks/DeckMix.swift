@@ -26,6 +26,7 @@ struct DeckControls: Equatable, Sendable {
   var bands: [Float] = [0, 0, 0]
   var bassCut = false
   var effects = DeckEffectsSettings()
+  var stems = DeckStemLevels.original
 
   var equalizer: EqualizerSettings {
     var curve = bands
@@ -56,6 +57,7 @@ struct DeckMix: Equatable, Sendable {
   }
 
   let sessionID = UUID()
+  let stemsEnabled: Bool
   let left: DeckSource?
   let right: DeckSource?
   var isPair: Bool { left != nil && right != nil }
@@ -64,7 +66,8 @@ struct DeckMix: Equatable, Sendable {
   private var a = DeckControls()
   private var b = DeckControls()
 
-  init?(_ left: DeckSource?, _ right: DeckSource?, output: String) {
+  init?(_ left: DeckSource?, _ right: DeckSource?, output: String, stemsEnabled: Bool = false) {
+    self.stemsEnabled = stemsEnabled
     guard left != nil || right != nil, !output.isEmpty else { return nil }
     if let left, let right {
       guard left.id != right.id, left.lifetime != right.lifetime else { return nil }
@@ -79,6 +82,13 @@ struct DeckMix: Equatable, Sendable {
   mutating func move(to x: Float) {
     guard isPair, x.isFinite else { return }
     position = min(1, max(0, x))
+  }
+
+  mutating func pairStems(vocalsOn side: DeckSide) {
+    guard stemsEnabled, isPair else { return }
+    self[side].stems = .solo
+    self[side.other].stems = .instrumental
+    move(to: 0.5)
   }
 
   subscript(side: DeckSide) -> DeckControls {
@@ -204,6 +214,9 @@ extension WorkspaceAudioControlBackend {
       else { continue }
       if old.gain(side) != next.gain(side) {
         controller.setDeckGain(next.gain(side))
+      }
+      if next.stemsEnabled, controls.stems != old[side].stems {
+        controller.setStemLevels(controls.stems)
       }
       if controls.effects != old[side].effects {
         controller.setDeckEffects(controls.effects)
