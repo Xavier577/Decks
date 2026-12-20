@@ -2,6 +2,8 @@
 
 This is an ad hoc development build for the current Mac. The temporary name is Decks. It runs without the upstream mixer, updater, login item, socket, URL scheme or saved mix. Do not run two mixers against the same apps.
 
+For the optional live vocal separator, use the [Decks 0.4.2 listening test and build instructions](DECKS_STEMS.md#live-listening-test).
+
 ## Start
 
 Open `dist/Decks.app` from this checkout. To rebuild after source changes, quit the app and run the following in the repository root.
@@ -10,7 +12,7 @@ Open `dist/Decks.app` from this checkout. To rebuild after source changes, quit 
 ./script/build_decks.sh --run
 ```
 
-Use `./script/build_decks.sh --stage` to prepare a separate versioned bundle in `dist/0.3.1/Decks.app` without interrupting an older live session. Quit the previous build before opening the new one.
+Use `./script/build_decks.sh --stage` to prepare a separate versioned bundle in `dist/0.4.2/Decks.app` without interrupting an older live session. Quit the previous build before opening the new one.
 
 The local script builds the SwiftPM Waves executable for this Mac, assembles a separate bundle with identifier `local.xavier577.decks` and verifies its ad hoc signature. The ordinary upstream script launches a different application. A rebuild may require macOS to ask for audio permission again.
 
@@ -22,9 +24,19 @@ The local script builds the SwiftPM Waves executable for this Mac, assembles a s
 6. Disconnect the selected output during a mix. Decks follows the current macOS default once it is available. Check the output name, both volumes, EQ, mute, bass cut and crossfader position. Reconnecting the previous output should leave the mix on the working device. If the default is slow to appear, the app keeps checking. If reconnection fails, use **Retry** or choose another output. These actions keep the current mix in memory. **Bypass** and quitting end the session.
 7. Pause playback or turn the players down before **Bypass** (⇧⌘B) or quit. Either can restore native levels even if muted here. To add a second deck or change players, bypass and find sources again.
 
-## Listening pass for 0.3
+## Visual listening pass for 0.4.2
 
-Start with the Mac and players turned down. Look for **LOCAL 0.3.1** in the title bar. In **EQ**, hover over ⓘ beside Low, Mid, High or Bass cut for a listening tip. Click the icon or focus it and press Space to keep the tip open. Press Escape to dismiss it. You can read these tips before starting a mix.
+1. Play different songs in Chrome and Safari, assign one browser per deck and start the mix. The upper displays show 3.2 seconds of input peaks and a 32-band log-frequency spectrum. The thin meters underneath show output levels. Fading one side out keeps its input display active. Muting, pausing, switching output and bypassing should clear stale data. Reduce Motion lowers the chart update rate.
+2. Give each song at least four seconds of steady rhythm. BPM is estimated from up to twelve seconds of recent onsets. Check a known tempo, a quiet passage and a song change. Sparse or syncopated music can produce no reading, half tempo or double tempo. Decks never adjusts the speed or sync of a player.
+3. **Track info** is off by default. Enable it for this session and review the macOS Automation prompts for each selected player. In Chrome and Safari, use a single YouTube Music watch tab per browser. Multiple matching tabs are ambiguous. The browser title can omit the artist. Spotify desktop supplies track and artist when available. Music supplies text only. Other apps retain their app label and icon. If access fails, the mixer still works. To retry, turn Track info off and on.
+4. When enabled, Decks checks the selected players about every three seconds. YouTube Music video IDs go to `i.ytimg.com` for thumbnails and Spotify artwork IDs go to `i.scdn.co` for covers. Images use an ephemeral session. Audio, track titles and artist names are never uploaded. Decks does not store a listening history. Turn Track info off to clear the displayed metadata.
+5. Adjust Low, Mid and High. Open the sliders menu beside **Reset**, choose **Save EQ as…** and name the preset. Apply it on the opposite side and confirm that volume, mute, filter, echo, stem levels and fader stay unchanged. Bass cut and its underlying Low value both travel with the preset. Relaunch and confirm the name remains, then use **Delete saved preset**. Only saved presets persist in the Decks preferences domain.
+
+The visual feed copies up to two input channels into a fixed 32,768-frame ring per deck. It discards samples on overflow. Separate analyzer actors compute the waveform, stereo FFT and tempo away from the render queue. Audio never waits for either visual display.
+
+## Filter, echo and master listening pass
+
+Start with the Mac and players turned down. Look for **LOCAL 0.4.2** in the title bar. In **EQ**, hover over ⓘ beside Low, Mid, High or Bass cut for a listening tip. Click the icon or focus it and press Space to keep the tip open. Press Escape to dismiss it. You can read these tips before starting a mix.
 
 1. On a single playing deck, select **FX**. Sweep **Filter** left to cut the highs (LP) and right to cut the lows (HP). Click its reading to return to **Dry**. Listen for clicks as you cross the center.
 2. Raise **Echo** on a vocal or short drum hit. At zero **Feedback**, listen for one repeat after 375 ms. Increase feedback for a longer decay. Mute, wait, then unmute. An old repeat should never return. Try **Clear FX** with EQ and volume adjusted. Both should stay put. A dot on a tab indicates active processing.
