@@ -131,3 +131,57 @@ import WavesAudioCore
     #expect(DeckTrack.parse("\nSong\nArtist", player: .music)?.title == "Song")
   }
 }
+extension DeckVisualTests {
+  @Test func browserTitlesFollowSongsAwayFromWatchPages() throws {
+    for player in [DeckPlayer.chrome, .safari] {
+      for page in ["search?q=not-the-song", "", "browse/album", "playlist?list=queue"] {
+        let address = "https://music.youtube.com/" + page
+        let first = try #require(try DeckMetadata.interpret(address + "\nFirst song | YouTube Music\n", player: player))
+        let second = try #require(try DeckMetadata.interpret(address + "\nSecond song • Artist | YouTube Music\n", player: player))
+        #expect(first.title == "First song")
+        #expect(first.artworkURL == nil)
+        #expect(second.title == "Second song")
+        #expect(second.artist == "Artist")
+        #expect(try DeckMetadata.interpret(address + "\nYouTube Music\n", player: player) == nil)
+      }
+      #expect(throws: DeckLookupIssue.multipleTabs) { try DeckMetadata.interpret("multiple-tabs\n", player: player) }
+      #expect(throws: DeckLookupIssue.noTab) { try DeckMetadata.interpret("no-tab\n", player: player) }
+      #expect(throws: DeckLookupIssue.permission) { try DeckMetadata.interpret("decks-error:-1743\n", player: player) }
+      #expect(throws: DeckLookupIssue.temporary) { try DeckMetadata.interpret("decks-error:-1712\n", player: player) }
+    }
+  }
+
+  @Test func catalogMatchesPreserveVersionsFilterHostsAndDeduplicate() throws {
+    let title = "A + B & C (Slowed)"
+    let track = DeckTrack(title: title, artist: "", artworkURL: nil)
+    let url = try #require(DeckAlbum.query(for: track))
+    #expect(url.absoluteString == "https://api.deezer.com/search?q=A%20%2B%20B%20%26%20C%20%28Slowed%29&limit=15")
+    func result(_ name: String, _ artist: String, _ id: String, host: String = "cdn-images.dzcdn.net") -> [String: Any] {
+      ["title": name, "artist": ["name": artist], "album": ["title": "Record", "cover_medium": "https://\(host)/images/cover/\(String(repeating: id, count: 32))/250x250-000000-80-0-0.jpg"]]
+    }
+    let data = try JSONSerialization.data(withJSONObject: [
+      "data": [
+        result("A + B & C", "Other version", "a"),
+        result(title, "Wrong host", "b", host: "cdn-images.dzcdn.net.invalid"),
+        result(title, "First", "c"),
+        result(title, "First", "d"),
+        result(title.uppercased(), "Second", "e"),
+        result(title, "Same cover", "e"),
+      ]
+    ])
+    let matches = try DeckAlbum.decode(data, for: track)
+    #expect(matches.map(\.artist) == ["First", "Second"])
+    let identified = DeckTrack(title: title, artist: "Second", artworkURL: nil)
+    #expect(try DeckAlbum.decode(data, for: identified).map(\.artist) == ["Second"])
+  }
+
+  @Test @MainActor func catalogConsentClearsWithTrackInfo() {
+    let session = DeckSession()
+    #expect(!session.searchAlbumCovers)
+    session.showTrackInfo = true
+    #expect(!session.searchAlbumCovers)
+    session.searchAlbumCovers = true
+    session.showTrackInfo = false
+    #expect(!session.searchAlbumCovers)
+  }
+}

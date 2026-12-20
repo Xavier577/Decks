@@ -91,7 +91,10 @@ struct DeckTrackLabel: View {
   let tint: Color
   @State private var track: DeckTrack?
   @State private var art: NSImage?
-  @State private var unavailable = false
+  @State private var issue: DeckLookupIssue?
+  @State private var matches: [DeckAlbum] = []
+  @State private var chosen: DeckAlbum?
+  @State private var noCover = false
 
   private struct Lookup: Equatable {
     let source: DeckSource
@@ -105,6 +108,19 @@ struct DeckTrackLabel: View {
       let player = DeckPlayer(rawValue: id)
     else { return nil }
     return Lookup(source: source, player: player, pid: pid)
+  }
+
+  private struct ArtworkRequest: Equatable {
+    let lookup: Lookup
+    let track: DeckTrack
+    let search: Bool
+    let selected: DeckAlbum?
+  }
+
+  private var artworkRequest: ArtworkRequest? {
+    guard let lookup, let track else { return nil }
+    let search = session.searchAlbumCovers && lookup.player.isBrowser
+    return ArtworkRequest(lookup: lookup, track: track, search: search, selected: search ? chosen : nil)
   }
 
   var body: some View {
@@ -124,7 +140,26 @@ struct DeckTrackLabel: View {
       VStack(alignment: .leading, spacing: 4) {
         Text(info?.title ?? app?.displayName ?? (session.phase == .live ? "Unused deck" : "Choose a player"))
           .font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
-        Text(subtitle(app, info)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.66))
+        if let info, let match = chosen ?? matches.first, !matches.isEmpty {
+          Menu {
+            Text("Deezer matches for \(info.title)")
+            ForEach(matches) { item in
+              Button {
+                chosen = item
+              } label: {
+                let label = item.artist + "  ·  " + item.album
+                if item.id == match.id { Label(label, systemImage: "checkmark") } else { Text(label) }
+              }
+            }
+          } label: {
+            Text(match.artist + "  ·  " + (matches.count == 1 ? "Title match" : "\(matches.count) matches"))
+          }
+          .font(.system(size: 11)).menuStyle(.borderlessButton).fixedSize(horizontal: false, vertical: true)
+          .accessibilityLabel("Deck \(side.rawValue) artwork matches, \(match.artist)")
+          .help("Matched by title on Deezer. Choose another artist or album here.")
+        } else {
+          Text(subtitle(app, info)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.66))
+        }
       }.lineLimit(1).truncationMode(.tail)
       Spacer(minLength: 4)
       if active {
@@ -134,41 +169,85 @@ struct DeckTrackLabel: View {
       }
     }
     .task(id: lookup) {
-      track = nil
-      art = nil
-      unavailable = false
+      updateTrack(nil)
+      issue = nil
       guard let key = lookup else { return }
       while !Task.isCancelled, NSRunningApplication(processIdentifier: key.pid)?.bundleIdentifier == key.player.rawValue {
         do {
           let next = try await DeckMetadata.read(key.player)
           guard !Task.isCancelled, key == lookup else { return }
-          if next != track {
-            track = next
-            art = nil
-            if let url = next?.artworkURL, let data = try? await DeckMetadata.cover(url),
-              !Task.isCancelled, key == lookup
-            {
-              art = NSImage(data: data)
-            }
-          }
+          issue = nil
+          updateTrack(next)
         } catch {
-          guard !Task.isCancelled else { return }
-          track = nil
-          art = nil
-          unavailable = true
-          return
+          guard !Task.isCancelled, key == lookup else { return }
+          issue = error as? DeckLookupIssue ?? .temporary
+          updateTrack(nil)
         }
-        try? await Task.sleep(for: .seconds(3))
+        try? await Task.sleep(for: .seconds(issue == .permission ? 12 : 3))
       }
     }
+    .task(id: artworkRequest) {
+      guard let request = artworkRequest else { return }
+      art = nil
+      noCover = false
+      await loadArtwork(request)
+    }
+  }
+
+  private func updateTrack(_ next: DeckTrack?) {
+    guard track != next else { return }
+    art = nil
+    matches = []
+    chosen = nil
+    noCover = false
+    track = next
+  }
+
+  // Artwork may load slowly. Poll titles independently, cancel on song
+  // changes and never let a previous response paint the new deck.
+  private func loadArtwork(_ request: ArtworkRequest) async {
+    var url = request.selected?.cover ?? request.track.artworkURL
+    for attempt in 0..<3 {
+      guard !Task.isCancelled, request == artworkRequest else { return }
+      if let url, let data = try? await DeckMetadata.cover(url), let image = NSImage(data: data) {
+        guard !Task.isCancelled, request == artworkRequest else { return }
+        art = image
+        return
+      }
+      if request.search, request.selected == nil, matches.isEmpty {
+        guard !Task.isCancelled, request == artworkRequest else { return }
+        if let results = try? await DeckMetadata.matches(for: request.track) {
+          guard !Task.isCancelled, request == artworkRequest else { return }
+          matches = results
+          if let first = results.first {
+            url = first.cover
+            if let data = try? await DeckMetadata.cover(first.cover), let image = NSImage(data: data) {
+              guard !Task.isCancelled, request == artworkRequest else { return }
+              art = image
+              return
+            }
+          }
+          if url == nil { break }
+        }
+      }
+      if attempt < 2 { try? await Task.sleep(for: .seconds(4 * (attempt + 1))) }
+    }
+    guard !Task.isCancelled, request == artworkRequest else { return }
+    noCover = true
   }
 
   private func subtitle(_ app: AudioApp?, _ info: DeckTrack?) -> String {
     guard let app else { return session.phase == .live ? "Bypass to add a player" : "Select a playing app" }
-    if let info { return info.artist.isEmpty ? app.displayName : info.artist + "  ·  " + app.displayName }
+    if let info {
+      if noCover, lookup?.player.isBrowser == true {
+        return session.searchAlbumCovers ? "No matching cover  ·  " + app.displayName : "Title only  ·  " + app.displayName
+      }
+      return info.artist.isEmpty ? app.displayName : info.artist + "  ·  " + app.displayName
+    }
     if !session.isLive(side) { return app.isProducingOutput ? "Ready to mix" : "Paused" }
     if session.showTrackInfo {
-      if unavailable || lookup == nil { return "Track info unavailable" }
+      if lookup == nil { return "Track info unavailable" }
+      if let issue { return issue.message }
       return "Waiting for track info"
     }
     return "Live input"

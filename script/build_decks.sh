@@ -2,10 +2,10 @@
 # Local development only. Never assemble or launch the upstream app here.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION=0.4.2
-BUILD=8
+VERSION=0.4.3
+BUILD=10
 if [ "${DECKS_STEMS:-0}" = 1 ]; then
-  BUILD=9
+  BUILD=11
 fi
 DEST="$PWD/dist"
 case "${1:-}" in

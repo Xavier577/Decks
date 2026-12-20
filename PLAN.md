@@ -18,7 +18,7 @@ The [baseline](docs/BASELINE.md) records what ran. The [architecture walkthrough
 
 ## v0.4 · Visual experience
 
-The local 0.4.2 build combines the visual milestone with the optional [live stems experiment](docs/DECKS_STEMS.md). The following implementation checks are separate from hands-on device and release acceptance. See the [listening guide](docs/LOCAL_DECKS.md) for a two-player walkthrough.
+The local 0.4.3 build combines the visual milestone with the optional [live stems experiment](docs/DECKS_STEMS.md). The following implementation checks are separate from hands-on device and release acceptance. See the [listening guide](docs/LOCAL_DECKS.md) for a two-player walkthrough.
 
 - [x] Scroll the last 3.2 seconds of incoming audio independently on A and B.
 - [x] Show a 32-band spectrum per source using off-thread Accelerate FFT analysis.

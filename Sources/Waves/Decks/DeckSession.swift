@@ -12,7 +12,10 @@ final class DeckSession {
   private(set) var mix: DeckMix?
   private(set) var peaks: [String: Float] = [:]
   var enableStems = false
-  var showTrackInfo = false
+  var showTrackInfo = false {
+    didSet { if !showTrackInfo { searchAlbumCovers = false } }
+  }
+  var searchAlbumCovers = false
   var presets = DeckPresets()
   private(set) var visuals: [DeckSide: DeckVisuals] = [:]
   @ObservationIgnored private var visualization: Task<Void, Never>?

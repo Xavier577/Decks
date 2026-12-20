@@ -20,7 +20,7 @@ struct DeckWorkspace: View {
       HStack(spacing: 10) {
         Image(systemName: "waveform").font(.system(size: 23, weight: .bold)).foregroundStyle(mint)
         Text("Decks").font(.system(size: 24, weight: .bold, design: .rounded))
-        Text("LOCAL  0.4.2").font(.system(size: 10, weight: .bold)).tracking(1.2)
+        Text("LOCAL  0.4.3").font(.system(size: 10, weight: .bold)).tracking(1.2)
           .padding(.horizontal, 7).padding(.vertical, 4).background(.white.opacity(0.08), in: Capsule())
         Spacer()
         Button {
@@ -34,9 +34,13 @@ struct DeckWorkspace: View {
         .accessibilityValue(session.showTrackInfo ? "On" : "Off")
         .alert("Show track info while mixing?", isPresented: $confirmTrackInfo) {
           Button("Cancel", role: .cancel) {}
-          Button("Enable") { session.showTrackInfo = true }
+          Button("Enable with album search") {
+            session.searchAlbumCovers = true
+            session.showTrackInfo = true
+          }
+          Button("Enable without search") { session.showTrackInfo = true }
         } message: {
-          Text("Decks checks the selected player through macOS Automation. For Chrome and Safari, keep one YouTube Music song tab per browser. Cover requests send the video or artwork ID to YouTube or Spotify. Audio stays on this Mac. Click Track info again to turn it off.")
+          Text("Decks reads the selected players using macOS Automation. Keep one YouTube Music tab per browser. YouTube and Spotify receive cover IDs. Optional album search sends the song title to Deezer when a browser has no usable cover. Matches may be approximate. Audio stays on this Mac.")
         }
         if DeckStemModule.bundled != nil {
           Toggle("Live stems", isOn: $session.enableStems)
