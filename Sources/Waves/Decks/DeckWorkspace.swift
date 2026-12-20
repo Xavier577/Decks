@@ -375,7 +375,7 @@ private struct DeckStrip: View {
         Spacer()
         if tab == .stems {
           Button("Original") { session.edit { $0[side].stems = .original } }
-            .controlSize(.small).disabled(!active || session.stemStatuses[side]?.state == .unavailable)
+            .controlSize(.small).disabled(!active || controls.stems == .original)
             .accessibilityLabel("Restore both stems on \(name)")
         } else if tab == .fx {
           Button("Clear FX") { session.edit { $0[side].effects = DeckEffectsSettings() } }
@@ -414,7 +414,7 @@ private struct DeckStrip: View {
     let status = session.stemStatuses[side] ?? DeckStemStatus(state: .priming)
     let message: String =
       switch status.state {
-      case .unavailable: "Stems unavailable"
+      case .unavailable: controls.stems == .original ? "Stems unavailable" : "No stems · Try Original"
       case .failed: "Stems failed · Try Original"
       case .priming: controls.muted ? "Stems paused" : "Preparing stems…"
       case .fallback: "Late · Stems fading"

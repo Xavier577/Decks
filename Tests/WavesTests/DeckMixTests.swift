@@ -698,6 +698,12 @@ extension DeckMixTests {
     #expect(session.mix?[.a].stems == .instrumental)
     #expect(await backend.deckMix == session.mix)
     let a = try #require(await backend.controllers["a"])
+    #expect(samples(a).allSatisfy { $0 == 0 })
+    a.setStemLevels(.solo)
+    #expect(samples(a).allSatisfy { $0 == 0 })
+    a.setStemLevels(.init(vocals: 0.25, backing: 0.8))
+    #expect(samples(a).last == 0.125)
+    a.setStemLevels(.original)
     #expect(samples(a).last == 0.5)
     await session.stop()
   }

@@ -98,7 +98,7 @@ final class PerAppTapController: @unchecked Sendable {
   var stemStatus: DeckStemStatus? { stemMonitor?.status }
 
   func installDeckStems(_ levels: DeckStemLevels, module: DeckStemModule? = .bundled) {
-    guard let module, let processor = DeckStemProcessor(module: module, format: audioFormatPlan) else { return }
+    let processor = module.flatMap { DeckStemProcessor(module: $0, format: audioFormatPlan) }
     stemMonitor = processor
     callbackQueue.async { [weak self] in
       self?.stemRenderer = processor
@@ -1273,7 +1273,10 @@ final class PerAppTapController: @unchecked Sendable {
     let muteStart = renderedMuteGain
     let muteEnd = isMuted ? max(0, muteStart - muteStep) : min(1, muteStart + muteStep)
     let levelStart = renderedLevelGain
-    let requestedLevel = state.volume * state.volumeBoost * adaptiveGain * deckGain
+    // A replacement route may lack the separator. Only the level common
+    // to both stems is safe to play dry, just as for a late prediction.
+    let common = stemRenderer == nil ? min(stemLevels.vocals, stemLevels.backing) : 1
+    let requestedLevel = state.volume * state.volumeBoost * adaptiveGain * deckGain * common
     // Volume and boost are sanitized on write; this keeps a bad value from
     // ever reaching the samples as a NaN or a jump. While a mute is still
     // fading, the level may fall but not rise, so the fade only goes down.
