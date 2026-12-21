@@ -16,7 +16,7 @@ struct DeckDisplay: View {
         .frame(maxWidth: 146)
     }
     .background(.black.opacity(0.4), in: RoundedRectangle(cornerRadius: 10))
-    .frame(minHeight: 64, maxHeight: 112)
+    .frame(minHeight: 54, maxHeight: 112)
     .task(id: reduceMotion) {
       guard reduceMotion else { return }
       while !Task.isCancelled {
@@ -100,6 +100,8 @@ struct DeckTrackLabel: View {
     let source: DeckSource
     let player: DeckPlayer
     let pid: Int32
+    let useExtension: Bool
+    let connected: Bool
   }
 
   private var lookup: Lookup? {
@@ -107,7 +109,7 @@ struct DeckTrackLabel: View {
       let source = session.selections[side], let pid = app.pid, let id = app.bundleID,
       let player = DeckPlayer(rawValue: id)
     else { return nil }
-    return Lookup(source: source, player: player, pid: pid)
+    return Lookup(source: source, player: player, pid: pid, useExtension: session.browsers.enabled(player), connected: session.browsers.connected.contains(player))
   }
 
   private struct ArtworkRequest: Equatable {
@@ -142,7 +144,7 @@ struct DeckTrackLabel: View {
           .font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
         if let info, let match = chosen ?? matches.first, !matches.isEmpty {
           Menu {
-            Text("Deezer matches for \(info.title)")
+            Text("Album artwork for \(info.title)")
             ForEach(matches) { item in
               Button {
                 chosen = item
@@ -152,11 +154,11 @@ struct DeckTrackLabel: View {
               }
             }
           } label: {
-            Text(match.artist + "  ·  " + (matches.count == 1 ? "Title match" : "\(matches.count) matches"))
+            Text(match.artist + "  ·  " + (matches.count == 1 ? "Album cover" : "\(matches.count) covers"))
           }
           .font(.system(size: 11)).menuStyle(.borderlessButton).fixedSize(horizontal: false, vertical: true)
           .accessibilityLabel("Deck \(side.rawValue) artwork matches, \(match.artist)")
-          .help("Matched by title on Deezer. Choose another artist or album here.")
+          .help("Choose album artwork from Deezer. This only changes the cover and artist shown in Decks.")
         } else {
           Text(subtitle(app, info)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.66))
         }
@@ -174,7 +176,14 @@ struct DeckTrackLabel: View {
       guard let key = lookup else { return }
       while !Task.isCancelled, NSRunningApplication(processIdentifier: key.pid)?.bundleIdentifier == key.player.rawValue {
         do {
-          let next = try await DeckMetadata.read(key.player)
+          let next: DeckTrack?
+          if key.useExtension {
+            guard key.connected else { throw DeckLookupIssue.disconnected }
+            let result = try await session.browsers.request(key.player) { DeckBrowserRequest("track", id: $0) }
+            next = try DeckBrowserData.track(result)
+          } else {
+            next = try await DeckMetadata.read(key.player)
+          }
           guard !Task.isCancelled, key == lookup else { return }
           issue = nil
           updateTrack(next)
@@ -239,7 +248,7 @@ struct DeckTrackLabel: View {
   private func subtitle(_ app: AudioApp?, _ info: DeckTrack?) -> String {
     guard let app else { return session.phase == .live ? "Bypass to add a player" : "Select a playing app" }
     if let info {
-      if noCover, lookup?.player.isBrowser == true {
+      if noCover, info.artist.isEmpty, lookup?.player.isBrowser == true {
         return session.searchAlbumCovers ? "No matching cover  ·  " + app.displayName : "Title only  ·  " + app.displayName
       }
       return info.artist.isEmpty ? app.displayName : info.artist + "  ·  " + app.displayName

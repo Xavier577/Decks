@@ -6,7 +6,7 @@ import Testing
 import WavesAudioCore
 @testable import Waves
 
-private func player(_ id: String, _ pid: Int32, start: UInt64 = 1) -> AudioApp {
+private func player(_ id: String, _ pid: Int32, start: UInt64 = 1, bundleID: String? = nil) -> AudioApp {
   let signed = routeTestIdentity(id)
   let identity = AppRuntimeIdentity(
     lifetime: AppProcessLifetimeIdentity(pid: pid, startTimeSeconds: start, startTimeMicroseconds: 0),
@@ -14,7 +14,7 @@ private func player(_ id: String, _ pid: Int32, start: UInt64 = 1) -> AudioApp {
     signingIdentity: signed.signingIdentity
   )
   return AudioApp(
-    id: id, pid: pid, bundleID: "test.\(id)", displayName: id,
+    id: id, pid: pid, bundleID: bundleID ?? "test.\(id)", displayName: id,
     category: .media, isActive: true, routingState: .live, compatibility: .supported,
     runtimeIdentity: identity, isProducingOutput: true
   )
@@ -28,13 +28,14 @@ private func pair() throws -> DeckMix {
 
 private func testEngine(
   failB: Bool = false,
+  players: [AudioApp]? = nil,
   inventory: @escaping @Sendable () -> [AudioObjectID: String] = { [1: "speaker", 2: "usb"] },
   isAlive: @escaping @Sendable (String) -> Bool = { _ in true },
   refuse: @escaping @Sendable (AudioApp) -> Bool = { _ in false }
 ) -> WorkspaceAudioControlBackend {
   var snapshot = AudioSessionSnapshot.empty
   snapshot.currentDevice = AudioDevice(id: "speaker", name: "Speaker", kind: .builtInOutput, isCurrent: true)
-  snapshot.apps = [player("a", 10), player("b", 11), player("other", 12)]
+  snapshot.apps = players ?? [player("a", 10), player("b", 11), player("other", 12)]
   return WorkspaceAudioControlBackend(
     testingSnapshot: snapshot, captureAuthorization: .authorized,
     controllerFactory: { app, objects, _, _, _ in
@@ -736,7 +737,10 @@ extension DeckMixTests {
   }
 
   @Test @MainActor func liveStemPairFitsSmallWindow() async throws {
-    let backend = testEngine()
+    let backend = testEngine(players: [
+      player("a", 10, bundleID: DeckPlayer.spotify.rawValue),
+      player("b", 11, bundleID: DeckPlayer.safari.rawValue),
+    ])
     let snapshot = await backend.currentSnapshot()
     let session = DeckSession(
       readyBackend: backend, snapshot: snapshot,
@@ -757,6 +761,26 @@ extension DeckMixTests {
     #expect(names.contains("A vocals + B instrumental"))
     #expect(names.contains("Deck A EQ presets"))
     #expect(names.contains("Track info"))
+    #expect(names.contains("Deck A play or pause"))
+    #expect(names.contains("Deck B playlists"))
+    #expect(names.contains("Extensions"))
+    try view.perform("accessibilityPerformPress", on: "Deck A timeline")
+    try view.perform("accessibilityPerformPress", on: "Deck B timeline")
+    #expect(view.height() <= 610)
+    let target = try #require(DeckTarget(session, .a))
+    #expect(target.service == .spotify)
+    await #expect(throws: DeckError.self) {
+      try await target.position(session: session, side: .b)
+    }
+    let browser = try #require(DeckTarget(session, .b))
+    #expect(browser.service == .youtube)
+    await #expect(throws: DeckError.self) {
+      try await browser.queue(session: session, side: .b)
+    }
+    let sample = try #require(DeckPosition("spotify:track:0123456789abcdefghijAB|500|30000|1", player: .spotify))
+    await #expect(throws: DeckError.self) {
+      try await target.perform(.seek(sample.seek(fraction: 0.5)), session: session, side: .b)
+    }
     if let path = ProcessInfo.processInfo.environment["DECKS_QA_OUTPUT"] {
       let content = try #require(view.window.contentView)
       let bitmap = try #require(content.bitmapImageRepForCachingDisplay(in: content.bounds))
@@ -765,6 +789,10 @@ extension DeckMixTests {
       try data.write(to: URL(fileURLWithPath: path).appendingPathComponent("paired.png"))
     }
     await session.stop()
+    #expect(DeckTarget(session, .a) == nil)
+    await #expect(throws: DeckError.self) {
+      try await target.perform(.toggle, session: session, side: .a)
+    }
   }
 
   @Test @MainActor func stemViewFitsSmallWindow() throws {

@@ -2,10 +2,10 @@
 # Local development only. Never assemble or launch the upstream app here.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION=0.4.3
-BUILD=10
+VERSION=0.5.5
+BUILD=22
 if [ "${DECKS_STEMS:-0}" = 1 ]; then
-  BUILD=11
+  BUILD=23
 fi
 DEST="$PWD/dist"
 case "${1:-}" in
@@ -58,7 +58,7 @@ cat > "$CONTENTS/Info.plist" <<PLIST
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>LocalDeckMixer</key><true/>
   <key>NSAppleEventsUsageDescription</key>
-  <string>Decks reads the current song from selected players or YouTube Music tabs when you enable Track info.</string>
+  <string>Decks controls playback, reads timing when Timeline is on and opens saved links in selected players. It reads song details with Track info enabled and lists YouTube Music links when you choose Read tab.</string>
   <key>NSAudioCaptureUsageDescription</key>
   <string>Decks uses system audio to find playing apps and mix one or two selected players locally. No audio is saved or sent anywhere.</string>
 </dict></plist>
@@ -72,6 +72,27 @@ PLIST
 plutil -lint "$CONTENTS/Info.plist"
 codesign --force --sign - --entitlements "$STAGE/audio.plist" "$BUNDLE"
 codesign --verify --deep --strict "$BUNDLE"
+# Browsers may write metadata when loading unpacked extensions. Keep it
+# outside the signed app and only replace files owned by this build.
+mkdir -p "$DEST/Extensions"
+for browser in Chrome Safari; do
+  folder="$DEST/Extensions/$browser"
+  if [ -L "$DEST/Extensions" ] || [ -L "$folder" ]; then
+    echo "Refusing a symlinked extension folder." >&2
+    exit 1
+  fi
+  mkdir -p "$folder"
+  for asset in manifest.json player.js background.js popup.html popup.js; do
+    if [ -L "$folder/$asset" ]; then exit 1; fi
+    source="Extensions/YouTubeMusic/$asset"
+    if [ "$browser" = Safari ] && [ "$asset" = manifest.json ]; then
+      source=Extensions/Safari/manifest.json
+    fi
+    if ! cmp -s "$source" "$folder/$asset"; then
+      cp "$source" "$folder/$asset"
+    fi
+  done
+done
 if [ -d "$APP" ]; then mv "$APP" "$STAGE/previous.app"; fi
 if ! mv "$BUNDLE" "$APP"; then
   if [ -d "$STAGE/previous.app" ]; then mv "$STAGE/previous.app" "$APP"; fi

@@ -116,7 +116,7 @@ private final class CoverPolicy: NSObject, URLSessionTaskDelegate {
 }
 
 enum DeckLookupIssue: Error, Equatable {
-  case permission, multipleTabs, noTab, temporary
+  case permission, multipleTabs, noTab, temporary, disconnected, reload
 
   var message: String {
     switch self {
@@ -124,6 +124,8 @@ enum DeckLookupIssue: Error, Equatable {
     case .multipleTabs: "Keep one YouTube Music tab open"
     case .noTab: "Open a YouTube Music tab"
     case .temporary: "Retrying track info…"
+    case .disconnected: "Connect the browser extension"
+    case .reload: "Reload YouTube Music"
     }
   }
 }
@@ -140,7 +142,10 @@ enum DeckMetadata {
   }
 
   static func read(_ player: DeckPlayer) async throws -> DeckTrack? {
-    let script = player.script
+    try interpret(await run(player.script), player: player)
+  }
+
+  static func run(_ script: String) async throws -> String {
     let output = try await Task.detached(priority: .utility) {
       let process = Process()
       let pipe = Pipe()
@@ -151,11 +156,11 @@ enum DeckMetadata {
       try process.run()
       let data = pipe.fileHandleForReading.readDataToEndOfFile()
       process.waitUntilExit()
-      guard process.terminationStatus == 0 else { throw DeckError("Player metadata unavailable") }
+      guard process.terminationStatus == 0 else { throw DeckError("Couldn’t reach the player.") }
       return String(decoding: data, as: UTF8.self)
     }.value
     try Task.checkCancellation()
-    return try interpret(output, player: player)
+    return output
   }
 
   private static func fetch(_ url: URL, limit: Int, types: Set<String>) async throws -> Data? {
@@ -187,7 +192,7 @@ enum DeckMetadata {
   }
 
   static func cover(_ url: URL) async throws -> Data? {
-    guard let data = try await fetch(url, limit: 2_000_000, types: ["image/jpeg", "image/png"]),
+    guard let data = try await fetch(url, limit: 2_000_000, types: ["image/jpeg", "image/png", "image/webp"]),
       let source = CGImageSourceCreateWithData(data as CFData, nil),
       let image = CGImageSourceCreateThumbnailAtIndex(
         source, 0,

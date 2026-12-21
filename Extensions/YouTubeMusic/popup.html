@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Decks</title>
+<style>
+:root{color-scheme:dark;font:13px system-ui;background:#121514;color:#eff7f5}
+body{width:272px;margin:18px}h1{font-size:19px;margin:0}
+small{font-size:11px;color:#9baaa8}p{line-height:1.45}#state{color:#65ebc6}
+input,button{border:0;border-radius:7px;padding:9px}input{box-sizing:border-box;width:100%;margin-bottom:10px}
+button{font-weight:600;cursor:pointer}button[type=submit]{background:#65ebc6;color:#10241c;margin-right:6px}
+</style>
+<h1>Decks <small>· YOUTUBE MUSIC</small></h1>
+<p id="state" role="status">Checking connection…</p>
+<p>In Decks, open Extensions beside Track info and copy this browser’s pairing code. Keep one YouTube Music tab open and reload it after installation.</p>
+<form><input aria-label="Pairing code" type="password" placeholder="Paste pairing code" autocomplete="off" required>
+<button type="submit">Connect</button><button type="button" id="forget">Forget pairing</button></form>
+<p><small>The extension connects to Decks on this Mac. Decks can fetch cover images and, if you enable album search, send song titles to Deezer.</small></p>
+<script src="popup.js"></script>
+</html>

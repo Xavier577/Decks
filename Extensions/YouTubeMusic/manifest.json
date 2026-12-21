@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Decks for YouTube Music",
+  "version": "0.5.5",
+  "description": "Connect one YouTube Music tab to a local Decks mixer for playback, song timing, artwork and queue browsing.",
+  "permissions": ["storage", "alarms"],
+  "host_permissions": ["https://music.youtube.com/*"],
+  "background": {"service_worker": "background.js"},
+  "action": {"default_popup": "popup.html", "default_title": "Connect Decks"},
+  "content_scripts": [{
+    "matches": ["https://music.youtube.com/*"],
+    "js": ["player.js"],
+    "run_at": "document_idle"
+  }]
+}
