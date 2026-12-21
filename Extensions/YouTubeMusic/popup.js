@@ -13,7 +13,14 @@ async function pair(code) {
 }
 document.querySelector("form").onsubmit = event => {
   event.preventDefault();
-  pair(input.value.trim());
+  const code = input.value.trim();
+  // Only the explicit Forget button may submit an empty pairing code.
+  if (!code) {
+    input.value = "";
+    input.reportValidity();
+    return;
+  }
+  pair(code);
 };
 document.querySelector("#forget").onclick = () => pair("");
 setInterval(check, 1000);

@@ -20,7 +20,7 @@ struct DeckWorkspace: View {
       HStack(spacing: 7) {
         Image(systemName: "waveform").font(.system(size: 23, weight: .bold)).foregroundStyle(mint)
         Text("Decks").font(.system(size: 24, weight: .bold, design: .rounded))
-        Text("LOCAL  0.5.4").font(.system(size: 10, weight: .bold)).tracking(1.2)
+        Text("LOCAL  0.5.5").font(.system(size: 10, weight: .bold)).tracking(1.2)
           .padding(.horizontal, 7).padding(.vertical, 4).background(.white.opacity(0.08), in: Capsule())
         Spacer()
         DeckBrowserSetup(bridge: session.browsers)

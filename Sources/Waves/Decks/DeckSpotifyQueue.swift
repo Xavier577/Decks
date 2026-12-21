@@ -1,13 +1,56 @@
 import AppKit
 import ApplicationServices
 
-struct DeckQueueItem: Identifiable, Equatable, Sendable {
+struct DeckQueueItem: Identifiable, Hashable, Sendable {
+  enum Action: Hashable, Sendable {
+    case spotify(DeckSpotifyQueue.PlayButton)
+    case youtube(UUID)
+  }
+
   let id: Int
   let title: String
   let artists: String
+  let action: Action?
 }
 
 enum DeckSpotifyQueue {
+  // Immutable remote handle. No coordinates, simulated keystrokes or menu actions.
+  struct PlayButton: Hashable, @unchecked Sendable {
+    fileprivate let element: AXUIElement
+    fileprivate let label: String
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+      lhs.label == rhs.label && CFEqual(lhs.element, rhs.element)
+    }
+
+    func hash(into hasher: inout Hasher) {
+      hasher.combine(label)
+      hasher.combine(CFHash(element))
+    }
+  }
+
+  static func matchesPlayButton(_ label: String, song: String) -> Bool {
+    !song.isEmpty && (label == "Play \(song)" || label.hasPrefix("Play \(song) by "))
+  }
+
+  static func play(_ item: DeckQueueItem, pid: pid_t, validate: @MainActor @Sendable () throws -> Void) async throws {
+    guard case .spotify(let button) = item.action, (1...50).contains(item.id) else {
+      throw DeckError("No Play button for this song. Refresh Spotify’s Queue.")
+    }
+    // Spotify can reorder or recycle a row while the popover is open.
+    let latest = try read(pid: pid, limit: item.id)
+    guard latest.last == item else {
+      throw DeckError("Spotify’s queue changed. Reopen Up next and choose the song again.")
+    }
+    try await validate()
+    try Task.checkCancellation()
+    var title: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(button.element, kAXTitleAttribute as CFString, &title) == .success,
+      title as? String == button.label,
+      AXUIElementPerformAction(button.element, kAXPressAction as CFString) == .success
+    else { throw DeckError("Spotify couldn’t play that song. Check its Queue and try again.") }
+  }
+
   // English Spotify Desktop exposes separate accessibility tables for the
   // current item, manual queue and playlist. Preserve duplicates and order.
   static func upcoming(_ name: String) -> Bool {
@@ -18,7 +61,7 @@ enum DeckSpotifyQueue {
     try read(pid: pid)
   }
 
-  static func read(pid: pid_t) throws -> [DeckQueueItem] {
+  static func read(pid: pid_t, limit: Int = 50) throws -> [DeckQueueItem] {
     guard AXIsProcessTrusted() else { throw DeckError("Allow Decks in Privacy & Security → Accessibility to read Spotify’s Queue.") }
     let app = AXUIElementCreateApplication(pid)
     AXUIElementSetMessagingTimeout(app, 0.35)
@@ -66,15 +109,21 @@ enum DeckSpotifyQueue {
       return nil
     }
 
-    func artists(_ node: AXUIElement, depth: Int) throws -> [String] {
+    var playButton: PlayButton?
+    func artists(_ node: AXUIElement, song: String, depth: Int) throws -> [String] {
       try check()
       switch role(node) {
+      case "AXButton":
+        let label = title(node)
+        if matchesPlayButton(label, song: song), value(node, kAXEnabledAttribute) as? Bool == true {
+          playButton = PlayButton(element: node, label: label)
+        }
       case "AXLink":
         if let url = value(node, kAXURLAttribute) as? URL, url.path.hasPrefix("/artist/") {
           return [String(title(node).prefix(120))]
         }
       case "AXGroup", "AXRow", "AXCell":
-        if depth < 6 { return try children(node).flatMap { try artists($0, depth: depth + 1) } }
+        if depth < 6 { return try children(node).flatMap { try artists($0, song: song, depth: depth + 1) } }
       default: break
       }
       return []
@@ -97,8 +146,13 @@ enum DeckSpotifyQueue {
         try check()
         let name = title(row)
         guard !name.isEmpty else { continue }
-        let credits = try artists(row, depth: 0).joined(separator: ", ")
-        items.append(DeckQueueItem(id: items.count + 1, title: String(name.prefix(200)), artists: credits))
+        playButton = nil
+        let credits = try artists(row, song: name, depth: 0).joined(separator: ", ")
+        items.append(
+          DeckQueueItem(
+            id: items.count + 1, title: String(name.prefix(200)), artists: credits,
+            action: playButton.map(DeckQueueItem.Action.spotify)))
+        if items.count == limit { return items }
       }
     }
     guard foundTable else { throw DeckError("No upcoming tracks found in Spotify’s Queue.") }

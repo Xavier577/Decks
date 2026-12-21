@@ -2,6 +2,7 @@ import {readFileSync} from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
+import {webcrypto as crypto} from "node:crypto";
 
 const load = file => readFileSync(new URL("../../Extensions/" + file, import.meta.url), "utf8");
 const script = load("YouTubeMusic/player.js");
@@ -36,7 +37,9 @@ function fixture() {
   const links = [{origin: location.origin, textContent: "Playlist", pathname: "/playlist", search: "?list=PL321&si=discard"}];
   const rows = ["Already played","Now","Next","Next"].map((title,i) => ({
     hasAttribute: attr => attr === "selected" && i === 1,
-    closest: () => null, getAttribute: () => null, querySelector: () => ({textContent: title})
+    closest: () => null, getAttribute: () => null, click: () => buttons.push(i),
+    querySelector: s => s === ".song-title, .title" || s === ".byline" ?
+      {textContent:title, closest:()=>null, click:()=>buttons.push(i)} : null
   }));
   const list = {closest: () => null, contains: () => true, querySelectorAll: () => rows};
   fields["ytmusic-player-bar"] = {
@@ -47,7 +50,7 @@ function fixture() {
   let listener;
   const runtime = {id: "test", getURL: () => "chrome-extension://test/", onMessage:{addListener: fn => {listener=fn;}},
     sendMessage: async () => {}};
-  vm.runInNewContext(script, {window, location, document, URLSearchParams, getComputedStyle: row => row, chrome:{runtime}, setTimeout:fn=>fn()});
+  vm.runInNewContext(script, {window, location, document, crypto, URLSearchParams, getComputedStyle: row => row, chrome:{runtime}, setTimeout:fn=>fn()});
   const invoke = (action, extra = {}, sender = {id: "test"}) => {
     let result;
     listener({type: "player", action, expires: Date.now()+1500, ...extra}, sender, value => {result=value;});
@@ -142,4 +145,53 @@ test("only player artwork is considered and unrelated images are rejected", () =
   assert.deepEqual(JSON.parse(invoke("track")), {title:"Song",artist:"Singer",artwork:fields.cover.currentSrc});
   fields.cover = {src:"https://example.org/cover.jpg"};
   assert.equal(JSON.parse(invoke("track")).artwork,"");
+});
+test("queue playback selects the exact repeated song and keeps the tab in place", () => {
+  const {invoke,rows,buttons,location} = fixture();
+  const items = JSON.parse(invoke("queue", {playable:true}));
+  assert.notEqual(items[0][2],items[1][2]);
+  assert.deepEqual(JSON.parse(invoke("queue", {playable:true})),items);
+  const request = {queueIndex:1,token:items[1][2]};
+  assert.equal(invoke("playQueue",request),"ok");
+  assert.deepEqual(buttons,[3]);
+  assert.equal(location.destination,undefined);
+  assert.equal(invoke("playQueue",{...request,queueIndex:0}),"queue-changed");
+  assert.equal(invoke("playQueue",{...request,queueIndex:50}),"queue-changed");
+  assert.equal(invoke("playQueue",{...request,token:undefined}),"queue-changed");
+  rows.splice(2,1);
+  assert.equal(invoke("playQueue",request),"queue-changed");
+  assert.deepEqual(buttons,[3]);
+});
+
+test("queue playback rejects replaced or recycled rows and inaccessible controls", () => {
+  const {invoke,rows,buttons} = fixture();
+  const request = () => ({queueIndex:0,token:JSON.parse(invoke("queue",{playable:true}))[0][2]});
+  const old = request();
+  rows[2] = {...rows[2]};
+  assert.equal(invoke("playQueue",old),"queue-changed");
+  const updated = request();
+  const play = {closest:()=>null,click:()=>buttons.push("play"),disabled:true};
+  rows[2].querySelector = s => s.includes("#play-button") ? play : {textContent:"New title"};
+  assert.equal(invoke("playQueue",updated),"queue-changed");
+  assert.equal(invoke("playQueue",request()),"queue-unavailable");
+  assert.deepEqual(buttons,[]);
+  play.disabled=false;
+  assert.equal(invoke("playQueue",request()),"ok");
+  assert.deepEqual(buttons,["play"]);
+});
+test("blank Connect cannot clear an existing pairing", () => {
+  const messages = [];
+  const elements = {form:{}, "#state":{}, "#forget":{}, input:{reportValidity:()=>false}};
+  const runtime = {sendMessage: async message => { messages.push(message); return true; }};
+  vm.runInNewContext(load("YouTubeMusic/popup.js"), {
+    document: {querySelector: name => elements[name]}, chrome:{runtime}, setInterval:()=>{}
+  });
+  const submit = value => {
+    elements.input.value = value;
+    elements.form.onsubmit({preventDefault(){}});
+  };
+  submit("   ");
+  submit("  chrome.example  ");
+  elements["#forget"].onclick();
+  assert.deepEqual(messages.filter(m=>m.type==="pair").map(m=>m.code), ["chrome.example", ""]);
 });

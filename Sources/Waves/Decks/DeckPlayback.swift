@@ -5,6 +5,7 @@ enum DeckCommand: Equatable, Sendable {
   case previous, toggle, next
   case open(DeckLink)
   case browsePage
+  case playQueued(DeckQueueItem)
   case position, seek(DeckPosition.Seek)
 
   // Scripts contain only fixed selectors and instructions. Never pass a
@@ -17,7 +18,7 @@ enum DeckCommand: Equatable, Sendable {
     case .previous: selector = ".previous-button"
     case .toggle: selector = "#play-pause-button"
     case .next: selector = ".next-button"
-    case .open: return nil
+    case .open, .playQueued: return nil
     case .browsePage:
       return """
         (() => {
@@ -114,6 +115,8 @@ enum DeckCommand: Equatable, Sendable {
       throw DeckError("Open Extensions beside Track info and connect the recommended YouTube Music extension. Alternatively, enable Allow JavaScript from Apple Events in your browser.", offersBrowserSetup: true)
     case "reload": throw DeckError("Reload YouTube Music after enabling the extension.")
     case "expired": throw DeckError("Command expired. Try again.")
+    case "queue-changed", "no-queue": throw DeckError("YouTube Music’s queue changed. Reopen Up next and choose the song again.")
+    case "queue-unavailable": throw DeckError("Open Up next in YouTube Music and check that this song can play.")
     case "unavailable": throw DeckError("This control isn’t available. Start a song in YouTube Music first.")
     case "unseekable": throw DeckError("No seekable song. Check for a live stream or ad.")
     case "changed": throw DeckError("The song changed. Try seeking again.")
@@ -203,6 +206,17 @@ struct DeckTarget: Equatable {
   @MainActor
   private func run(_ command: DeckCommand, session: DeckSession, side: DeckSide) async throws -> String {
     let app = try application(session: session, side: side)
+    if case .playQueued(let item) = command {
+      if player == .spotify {
+        try await DeckSpotifyQueue.play(item, pid: app.processIdentifier) {
+          _ = try application(session: session, side: side)
+        }
+        return "ok"
+      }
+      guard player.isBrowser, session.browsers.enabled(player) else {
+        throw DeckError("Pair the YouTube Music extension to play queued songs.")
+      }
+    }
     if case .open(let link) = command, link.service == .spotify, service == .spotify, link.kind == .playlist,
       let destination = URL(string: link.id), let bundle = app.bundleURL
     {

@@ -1,10 +1,10 @@
 # Decks 0.4 • Low-latency stems
 
-**Start with one vocal fader and an instrumental button per deck.** Keep the dry path at its existing latency when stems are disabled. Decks 0.5.4 includes a local opt-in live processor alongside the [offline inference probe](../script/bench/stems/README.md). Only the special research build includes the native module. Model weights, SDK binaries and player audio stay out of Git.
+**Start with one vocal fader and an instrumental button per deck.** Keep the dry path at its existing latency when stems are disabled. Decks 0.5.5 includes a local opt-in live processor alongside the [offline inference probe](../script/bench/stems/README.md). Only the special research build includes the native module. Model weights, SDK binaries and player audio stay out of Git.
 
 ## Live listening test
 
-1. Pause your players and quit the previous Decks build. Open `dist/0.5.4/Decks.app`. Check the **LOCAL 0.5.4** label.
+1. Pause your players and quit the previous Decks build. Open `dist/0.5.5/Decks.app`. Check the **LOCAL 0.5.5** label.
 2. Turn on **Live stems** before starting the mix. Start a YouTube Music song in Chrome or Safari, click **Find sources**, assign that browser to Deck A and click **Start Deck A**. All audible tabs in the same app share a deck. Leave Deck B empty for the first test.
 3. Leave EQ and FX flat. In **Stems**, click **Instrumental** to reduce vocals. Try the Vocals slider to bring some of the singer back. Compare with **Vocals only** and **Original** at the same master level.
 4. To combine two songs, pause and bypass the single deck. Play music in two separate apps such as Chrome and Safari. Assign one to each deck and start the mix. Click **A instrumental + B vocals** below the crossfader. The opposite preset swaps the roles. Both presets center the crossfader and keep existing deck volumes, mutes, EQ, FX and master level. Check for a muted deck, a zero level or a paused player if one side is missing. Timing and tempo remain under your control.
@@ -17,14 +17,14 @@ Use the [benchmark setup](../script/bench/stems/README.md) for `ORT_ROOT`, `STEM
 
 ```sh
 DECKS_STEMS=1 ./script/build_decks.sh --stage
-DECKS_STEM_TEST_CONTENTS="$PWD/dist/0.5.4/Decks.app/Contents" swift test --filter Deck
+DECKS_STEM_TEST_CONTENTS="$PWD/dist/0.5.5/Decks.app/Contents" swift test --filter Deck
 
 # Exercise missing estimates and stereo alignment without an audio device.
 test_dir="$(mktemp -d)"
 xcrun clang++ -std=c++17 -O3 -isystem "$ORT_ROOT/include" -L"$ORT_ROOT/lib" \
   -Wl,-rpath,"$ORT_ROOT/lib" -framework Accelerate -lonnxruntime \
   script/live-stems/test.cpp -o "$test_dir/check"
-"$test_dir/check" dist/0.5.4/Decks.app/Contents/Resources/vocals.onnx
+"$test_dir/check" dist/0.5.5/Decks.app/Contents/Resources/vocals.onnx
 ```
 
 Without the flag the build script builds the same visual mixer without the model or runtime. No playback audio is written or uploaded. The research build uses a private dynamic library loaded from its own Frameworks folder. The optional test loads the same library from the specified bundle into a fixture controller. Host tests do not verify physical device latency or permission.
@@ -71,7 +71,7 @@ The 30-second vocal runs produced these simulated late blocks per 10,336. Each c
 | 6 hops | 20.32 ms | 29 | 0 | 0 |
 | 8 hops | 26.12 ms | 26 | 0 | 0 |
 
-**0.5.4 uses six reserve hops.** The previous four-hop setting missed 9 of 20,672 blocks in the paired simulation. The new setting adds 5.8 ms at 44.1 kHz or 5.3 ms at 48 kHz. Check both decks under sustained load. Even 8 would have missed 26 solo blocks in one run. The probe processes all input to expose backlog. Live playback needs bounded queues, deadline handling and a visible warning when predictions are late. Group misses into audible incidents and measure actual device output before choosing a default.
+**0.5.5 uses six reserve hops.** The previous four-hop setting missed 9 of 20,672 blocks in the paired simulation. The new setting adds 5.8 ms at 44.1 kHz or 5.3 ms at 48 kHz. Check both decks under sustained load. Even 8 would have missed 26 solo blocks in one run. The probe processes all input to expose backlog. Live playback needs bounded queues, deadline handling and a visible warning when predictions are late. Group misses into audible incidents and measure actual device output before choosing a default.
 
 ## Original integration plan
 

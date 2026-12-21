@@ -58,6 +58,35 @@ import Testing
     #expect(throws: DeckLookupIssue.noTab) { try DeckBrowserData.track("no-tab") }
   }
 
+  @Test func queuePlaybackUsesOnlyAnOpaqueHandleAndOriginalSlot() throws {
+    let key = UUID().uuidString.lowercased()
+    let result = try DeckBrowserData.queue(#"[["Repeat","A"],["Repeat","A","\#(key)"],["Bad","B","invalid"]]"#)
+    #expect(result.count == 3)
+    #expect(DeckBrowserRequest("queue", id: 1).playable == true)
+    #expect(result[0].action == nil)
+    #expect(result[2].action == nil)
+    #expect(throws: DeckError.self) { try DeckBrowserRequest(.playQueued(result[0]), id: 2) }
+    let command = DeckCommand.playQueued(result[1])
+    let request = try DeckBrowserRequest(command, id: 3)
+    #expect(request.action == "playQueue")
+    #expect(request.token == key)
+    #expect(request.queueIndex == 1)
+    #expect(request.url == nil)
+    #expect(command.javascript == nil)
+    #expect(throws: DeckError.self) { try command.script(for: .spotify) }
+    #expect(throws: DeckError.self) { try command.script(for: .chrome) }
+    #expect(throws: DeckError.self) { try command.interpret("queue-changed", player: .chrome) }
+    #expect(try command.interpret("ok", player: .safari).isEmpty)
+  }
+
+  @Test func spotifyMatchesOnlyTheNamedPlayControl() {
+    #expect(DeckSpotifyQueue.matchesPlayButton("Play Song by Artist", song: "Song"))
+    #expect(DeckSpotifyQueue.matchesPlayButton("Play Song", song: "Song"))
+    for label in ["Play Song 2 by Artist", "More options for Song", "Pause Song", "Play", "Song"] {
+      #expect(!DeckSpotifyQueue.matchesPlayButton(label, song: "Song"))
+    }
+  }
+
   @Test func preservesQueueOrderAndBoundsRows() throws {
     let pairs = Array(repeating: ["Song", "Artist"], count: 55)
     let rows = try DeckBrowserData.queue(String(decoding: JSONEncoder().encode(pairs), as: UTF8.self))

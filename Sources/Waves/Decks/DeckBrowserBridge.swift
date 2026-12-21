@@ -37,10 +37,13 @@ struct DeckBrowserRequest: Encodable {
   var token: String?
   var duration: Int?
   var milliseconds: Int?
+  var queueIndex: Int?
+  var playable: Bool?
 
   init(_ action: String, id: Int) {
     self.id = id
     self.action = action
+    if action == "queue" { playable = true }
     expires = Int(Date().timeIntervalSince1970 * 1000) + 2000
   }
 
@@ -51,6 +54,13 @@ struct DeckBrowserRequest: Encodable {
     case .toggle: self.init("toggle", id: id)
     case .position: self.init("position", id: id)
     case .browsePage: self.init("browsePage", id: id)
+    case .playQueued(let item):
+      guard case .youtube(let key) = item.action, (1...50).contains(item.id) else {
+        throw DeckError("Reload the Decks extension and refresh YouTube Music before playing queued songs.")
+      }
+      self.init("playQueue", id: id)
+      queueIndex = item.id - 1
+      token = key.uuidString.lowercased()
     case .open(let link):
       guard link.service == .youtube else { throw DeckError("Choose a YouTube Music link.") }
       self.init("open", id: id)
@@ -311,8 +321,10 @@ enum DeckBrowserData {
       throw DeckError("Open Up next in YouTube Music, then refresh.")
     }
     return rows.prefix(50).enumerated().compactMap { index, row in
-      guard row.count == 2, !row[0].isEmpty else { return nil }
-      return DeckQueueItem(id: index + 1, title: String(row[0].prefix(160)), artists: String(row[1].prefix(160)))
+      guard (2...3).contains(row.count), !row[0].isEmpty else { return nil }
+      // Older extensions return two strings. Keep their rows readable.
+      let action = row.count == 3 ? UUID(uuidString: row[2]).map(DeckQueueItem.Action.youtube) : nil
+      return DeckQueueItem(id: index + 1, title: String(row[0].prefix(160)), artists: String(row[1].prefix(160)), action: action)
     }
   }
 }

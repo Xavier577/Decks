@@ -36,10 +36,11 @@ The local 0.4.3 build combines the visual milestone with the optional [live stem
 - [x] Add independent per-deck timelines with drag previews, guarded seeks, total duration and a remaining-time countdown.
 - [x] Display upcoming songs from Spotify Desktop’s open Queue panel on demand. Keep cover selection separate.
 - [x] Package a YouTube Music extension for Chrome and temporary Safari testing. Support playback, metadata, artwork, seeking and loaded queue and playlist rows through a paired local connection.
+- [x] Play a selected Up next row on its own deck using Spotify Desktop’s Play button or the paired YouTube Music extension.
 - [ ] Verify both directions of live playback, browser permission errors and paused source recovery on the listening Mac.
 - [ ] Browse signed-in libraries and playlist contents directly in Decks. Investigate provider authorization, pagination and revocation before storing account data.
 
-See the [local playback checklist](docs/LOCAL_DECKS.md#connect-youtube-music-in-054).
+See the [local playback checklist](docs/LOCAL_DECKS.md#connect-youtube-music-in-055).
 
 ## Product and scope
 

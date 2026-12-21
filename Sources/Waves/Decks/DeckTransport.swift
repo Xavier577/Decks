@@ -110,7 +110,7 @@ struct DeckTransport: View {
         }
       }
       if showQueue {
-        DeckQueueView(session: session, side: side, target: target, tint: tint)
+        DeckQueueView(session: session, side: side, target: target, tint: tint) { send(.playQueued($0)) }
       } else if adding {
         TextField("Playlist or track name", text: $title)
         TextField("Paste a \(target.service.rawValue) share link", text: $address)
@@ -201,9 +201,20 @@ private struct DeckQueueView: View {
   let side: DeckSide
   let target: DeckTarget
   let tint: Color
+  let play: (DeckQueueItem) -> Void
   @State private var rows: [DeckQueueItem] = []
   @State private var problem: String?
   @State private var refresh = 0
+
+  private var footer: String {
+    if !rows.isEmpty, rows.allSatisfy({ $0.action == nil }) {
+      return target.player.isBrowser
+        ? "Update and reload the Decks extension, then refresh YouTube Music to play songs here."
+        : "Spotify isn’t showing Play buttons. Keep its Queue open and refresh."
+    }
+    let panel = target.player.isBrowser ? "Up next in YouTube Music" : "Spotify’s Queue"
+    return "Click a song to play it now on Deck \(side.rawValue). Keep \(panel) open."
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
@@ -224,25 +235,35 @@ private struct DeckQueueView: View {
         Text("Reading upcoming songs…").foregroundStyle(.secondary)
       } else {
         ScrollView {
-          LazyVStack(alignment: .leading, spacing: 12) {
-            ForEach(rows) { item in
-              HStack(spacing: 10) {
-                Text(String(item.id)).monospacedDigit().foregroundStyle(tint).frame(width: 22, alignment: .trailing)
-                VStack(alignment: .leading, spacing: 2) {
-                  Text(item.title).lineLimit(1).help(item.title)
-                  if !item.artists.isEmpty {
-                    Text(item.artists).lineLimit(1).foregroundStyle(.secondary).font(.caption)
+          LazyVStack(alignment: .leading, spacing: 2) {
+            ForEach(rows, id: \.self) { item in
+              Button {
+                play(item)
+              } label: {
+                HStack(spacing: 10) {
+                  Text(String(item.id)).monospacedDigit().foregroundStyle(tint).frame(width: 22, alignment: .trailing)
+                  VStack(alignment: .leading, spacing: 2) {
+                    Text(item.title).lineLimit(1).help(item.title)
+                    if !item.artists.isEmpty {
+                      Text(item.artists).lineLimit(1).foregroundStyle(.secondary).font(.caption)
+                    }
                   }
+                  Spacer(minLength: 4)
+                  Image(systemName: item.action == nil ? "play.slash" : "play.fill")
+                    .foregroundStyle(tint).accessibilityHidden(true)
                 }
-                Spacer()
+                .padding(.vertical, 6).padding(.horizontal, 4).contentShape(Rectangle())
               }
-              .accessibilityElement(children: .combine)
+              .buttonStyle(.plain)
+              .disabled(item.action == nil)
+              .accessibilityLabel("Play \(item.title) \(item.artists) on Deck \(side.rawValue)")
+              .help("Play \(item.title) now on Deck \(side.rawValue)")
             }
           }
         }.frame(height: 240)
       }
       Divider()
-      Text(target.player.isBrowser ? "Shows up to 50 loaded songs after the current track. Keep Up next open in YouTube Music." : "Shows up to 50 loaded songs in queue order. Keep Spotify’s Queue open. Make changes in Spotify.")
+      Text(footer)
         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
     .task(id: refresh) {

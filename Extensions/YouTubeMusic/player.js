@@ -80,7 +80,10 @@
     return JSON.stringify([...results.values()]);
   }
 
-  function queue() {
+  // Bind each play command to a row in this tab. A new document, replacement
+  // node or recycled row must not inherit a previous selection.
+  const queueKeys = new WeakMap();
+  function queue(cmd) {
     // A queue can have hidden song/video alternatives for the same slot.
     // Group by DOM slot, never by title. A real repeat has its own slot.
     const lists = document.querySelectorAll("ytmusic-player-queue");
@@ -98,9 +101,37 @@
       const rows = [...slots.values()];
       const current = rows.findLastIndex(item => item.selected);
       if (current < 0) continue;
-      return JSON.stringify(rows.slice(current + 1)
-        .map(({row}) => [text(row.querySelector(".song-title, .title")), text(row.querySelector(".byline"))])
-        .filter(([title]) => title).slice(0, 50));
+      const items = [];
+      for (const {row} of rows.slice(current + 1)) {
+        const label = row.querySelector(".song-title, .title");
+        const title = text(label);
+        if (!title) continue;
+        const byline = row.querySelector(".byline");
+        const artist = text(byline);
+        if (cmd.playable || cmd.action === "playQueue") {
+          const identity = JSON.stringify([label.textContent, byline?.textContent, label.href,
+            row.querySelector("a[href*='/watch?v=']")?.href, row.getAttribute("data-video-id")]);
+          const previous = queueKeys.get(row);
+          const token = previous?.identity === identity ? previous.token : crypto.randomUUID();
+          queueKeys.set(row, {token, identity});
+          if (cmd.action === "playQueue" && cmd.queueIndex === items.length) {
+            if (cmd.token !== token) return "queue-changed";
+            // Let YouTube Music start this queue entry in its existing context.
+            const control = row.querySelector("#play-button, .play-button, ytmusic-play-button-renderer");
+            // Some layouts listen for clicks inside the title container.
+            // Never follow an artist or song link out of the active queue.
+            const button = control || (label.closest("a") ? row : label);
+            if (button.disabled || button.closest("[disabled], [aria-disabled=true]")) return "queue-unavailable";
+            button.click();
+            return "ok";
+          }
+          items.push([title, artist, token]);
+        } else {
+          items.push([title, artist]); // Pre-0.5.5 mixers expect a pair.
+        }
+        if (items.length === 50) break;
+      }
+      return cmd.action === "playQueue" ? "queue-changed" : JSON.stringify(items);
     }
     return "no-queue";
   }
@@ -127,7 +158,7 @@
     switch (cmd.action) {
       case "position": case "seek": return timing(cmd);
       case "browsePage": return links();
-      case "queue": return queue();
+      case "queue": case "playQueue": return queue(cmd);
       case "track": return track();
       case "open": {
         if (typeof cmd.url !== "string" || !/^https:\/\/music\.youtube\.com\/(?:watch\?v=[\w-]{11}|playlist\?list=[\w-]{2,128})$/.test(cmd.url)) return "unavailable";
