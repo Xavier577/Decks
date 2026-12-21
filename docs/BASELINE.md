@@ -7,7 +7,7 @@
 | Item | Recorded value |
 |---|---|
 | Original | [JonathanRReed/Waves](https://github.com/JonathanRReed/Waves) · `upstream/main` |
-| Public fork | [Xavier577/Waves](https://github.com/Xavier577/Waves) · `origin/main` |
+| Public fork | [Xavier577/Decks](https://github.com/Xavier577/Decks) (originally Xavier577/Waves) · `origin/main` |
 | Baseline | [a01fe3e4817323a8b700965572ca4e7b79294bd3](https://github.com/JonathanRReed/Waves/commit/a01fe3e4817323a8b700965572ca4e7b79294bd3) on both remotes at setup. Non-shallow clone with 501 reachable commits. |
 | Local branch | `planning/weekend-mvp` created from that upstream commit without a tracking branch. No product changes, pushed commits, release or install. |
 | Package metadata | 1.9.0, build 26, `com.jonathanreed.Waves`. Evidence is for the source SHA above, not a comparison against a downloaded vendor release. |
@@ -19,8 +19,8 @@
 To reproduce in a new directory after the fork exists, use the exact revision instead of a moving branch tip.
 
 ```sh
-git clone https://github.com/Xavier577/Waves.git Waves
-cd Waves
+git clone https://github.com/Xavier577/Decks.git Decks
+cd Decks
 git remote add upstream https://github.com/JonathanRReed/Waves.git
 git fetch upstream main
 git switch --no-track -c planning/weekend-mvp a01fe3e4817323a8b700965572ca4e7b79294bd3

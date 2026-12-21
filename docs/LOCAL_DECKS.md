@@ -1,6 +1,6 @@
 # Decks · Local listening test
 
-This is an ad hoc development build for the current Mac. The temporary name is Decks. It runs without the upstream mixer, updater, login item, socket, URL scheme or saved mix. Do not run two mixers against the same apps.
+This is an ad hoc development build for the current Mac. Decks runs without the upstream mixer, updater, login item, socket, URL scheme or saved mix. Do not run two mixers against the same apps.
 
 For the optional live vocal separator, use the [Decks 0.5.5 listening test and build instructions](DECKS_STEMS.md#live-listening-test).
 

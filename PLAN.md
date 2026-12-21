@@ -1,4 +1,51 @@
-# Weekend MVP · Mix two Mac apps
+# Decks roadmap
+
+**Current build · v0.5.5** — [Playback and playlists](https://github.com/Xavier577/Decks/pull/4) shipped to the local test Mac. We confirmed that selecting a song in **Up next** starts playback on the intended Spotify Desktop or YouTube Music deck. See the [local setup and listening guide](docs/LOCAL_DECKS.md).
+
+**Next up · [v0.6 DJ workspace · issue #5](https://github.com/Xavier577/Decks/issues/5)**
+
+The goal is to play a set from one window. Keep A on the speakers, choose the next song for B, listen to B in headphones, bring it into the mix and prepare A again. Keep the existing ability to mix two different streaming players throughout the roadmap.
+
+## v0.6 · DJ workflow and interface
+
+**Start with the music browser.** Reuse the saved links in `DeckLibrary` and the queue actions in `DeckTransport` and `DeckPlayback`. Show both players in one searchable view. Try Spotify on A and YouTube Music on B, then swap the assignments. This first step should work on the current single-output setup.
+
+| Work | Acceptance check |
+|---|---|
+| Performance layout | Put the two deck transports around a central mixer with EQ, FX, stems, channel faders, crossfader and master level. Keep the library below and clearly mark which deck the audience can hear. |
+| Music selection | Combine saved tracks, playlists, loaded page links and Up next rows. Show the source on each row. Offer **Load A** or **Load B** where the player can prepare a track. Label actions that immediately **Play** or **Open** a song. Guard against replacing an audible track and reject a selection that changed under the pointer. |
+| Headphone cueing | Route the selected deck to headphones before its channel fader and crossfader. Give the DJ independent cue level and master monitoring. Test a separate cue destination, including a multichannel interface. Keep the main mix usable when no separate output exists. |
+| Waveforms and timing | Stack live waveforms on a common time scale. Show elapsed and remaining time and estimated BPM. Leave uncertain estimates blank and distinguish played audio from upcoming audio. |
+| Hot cues and shortcuts | Set, jump to and clear cue points for the current song. Invalidate them when the song changes. Measure seek delay for each player. Support deck selection, cueing, play/pause and crossfading from the keyboard without intercepting text entry. Include VoiceOver labels and Reduce Motion behavior. |
+
+**Listening test** — Complete an A → B → A transition without leaving Decks after player setup. Confirm the incoming deck is audible only in headphones until faded in. Repeat with the players reversed. Disconnect the headphones during preview and verify that the preview stays off the speakers. Test master output loss separately and check that levels, EQ, effects and stem settings survive recovery.
+
+**Playback boundary** — Each streaming deck still needs its own controllable player. A shared browser can offer only the songs and actions that player exposes. Keep unavailable targets visibly disabled. Verify headphone isolation, timing drift and recovery on hardware before marking cueing complete.
+
+## v0.7 · Native playback engine
+
+- [ ] Load local MP3, WAV, FLAC and AAC files into two independent players. Load either deck from one library and allow a local track to mix with an external player.
+- [ ] Analyze full tracks off the audio thread. Display overview waveforms, beat grids and cue positions before playback.
+- [ ] Add tempo adjustment, pitch control, beat alignment and sync. Verify alignment over sustained playback at different tempos.
+- [ ] Implement beat-accurate loop in/out, hot cues, jog, pitch bend and scratching. Test repeated jumps and loop boundaries for clicks and drift.
+
+**Listening test** — Prepare two songs from the same local library, align them, loop one deck and cue the next transition without a second music app. Retest the v0.6 streaming workflow.
+
+## v0.8 · Hardware and streaming integrations
+
+- [ ] Map Core MIDI controller knobs, faders, jog wheels and performance pads to the same actions as the UI and keyboard. Test disconnect, reconnect and control pickup without sudden level jumps.
+- [ ] Investigate official streaming integrations, starting with Spotify and YouTube Music. Record available authorization, catalog access, concurrent playback, transport controls and provider restrictions before promising support.
+- [ ] Expand effects and performance pads. Check effect tails, gain, latency and CPU load with both decks and live stems active.
+
+**Performance test** — Run a set using a physical controller, recover from a controller disconnect using the keyboard, and document which features each tested source supports.
+
+---
+
+## Earlier milestones and engineering history
+
+The original two-day scope, estimates and release gates below describe how Decks started. The roadmap above sets current priorities. Unfinished listening and distribution checks remain open.
+
+### Weekend MVP · Mix two Mac apps
 
 **Recommendation for review, 19 December 2026.** Build a local two-deck demo first. Give the listener one clear win within a minute of setup — start two players, put one on each side and slide smoothly from one song to the other. Keep the current SwiftUI app, routing engine and EQ. Use a linear crossfader for the first test. Defer a true DJ filter and public distribution until the audio and signing gates below pass.
 
@@ -37,7 +84,8 @@ The local 0.4.3 build combines the visual milestone with the optional [live stem
 - [x] Display upcoming songs from Spotify Desktop’s open Queue panel on demand. Keep cover selection separate.
 - [x] Package a YouTube Music extension for Chrome and temporary Safari testing. Support playback, metadata, artwork, seeking and loaded queue and playlist rows through a paired local connection.
 - [x] Play a selected Up next row on its own deck using Spotify Desktop’s Play button or the paired YouTube Music extension.
-- [ ] Verify both directions of live playback, browser permission errors and paused source recovery on the listening Mac.
+- [x] Confirm live Up next playback on Spotify Desktop and YouTube Music with v0.5.5.
+- [ ] Verify browser permission errors and paused source recovery on the listening Mac.
 - [ ] Browse signed-in libraries and playlist contents directly in Decks. Investigate provider authorization, pagination and revocation before storing account data.
 
 See the [local playback checklist](docs/LOCAL_DECKS.md#connect-youtube-music-in-055).
@@ -199,4 +247,4 @@ spctl --assess --type open --context context:primary-signature --verbose "$DMG"
 | Tempo and transport | Estimate BPM from live history off-thread. A short loop or stutter can repeat buffered past audio while the player advances. Arbitrary seek, reliable beat sync, scratching and exact track loops require transport access or controlled local media. Pitch/time DSP adds buffering and latency. | BPM or rolling loop spike 2–4 days each. Evaluate against known tempos and discontinuities before promising sync. |
 | Controls and expansion | Map Core MIDI and shortcuts to the same session actions. Consider routing chains, more effects, stems, authorized recording or other platforms separately after reliability work. | MIDI prototype 1–2 days. Test disconnect, burst coalescing and keyboard parity. Other ideas need separate scoping. |
 
-**Approved first step.** Test the two-app local track, linear blend and bass cut. Treat the preferred Spotify/Pear pairing, hands-on recovery and signing as evidence gates. A true filter or a publicly installable build expands the schedule.
+**Original first step.** Test the two-app local track, linear blend and bass cut. Treat the preferred Spotify/Pear pairing, hands-on recovery and signing as evidence gates. A true filter or a publicly installable build expands the schedule.

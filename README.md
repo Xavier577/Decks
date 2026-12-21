@@ -1,4 +1,12 @@
-# Waves
+# Decks
+
+Decks is a local two-deck DJ mixer for macOS built on [Waves](https://github.com/JonathanRReed/Waves). Mix Spotify Desktop and YouTube Music, choose songs from Up next, and shape each deck with EQ, effects and optional live stems.
+
+[Build and test Decks](docs/LOCAL_DECKS.md) · [Roadmap](PLAN.md) · [v0.6 DJ workspace](https://github.com/Xavier577/Decks/issues/5)
+
+## Upstream Waves documentation
+
+The release links, installer, Homebrew command and setup instructions below apply to the original Waves mixer. For Decks, use the [local build guide](docs/LOCAL_DECKS.md).
 
 [![CI](https://github.com/JonathanRReed/Waves/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/JonathanRReed/Waves/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/JonathanRReed/Waves?label=release)](https://github.com/JonathanRReed/Waves/releases/latest)
