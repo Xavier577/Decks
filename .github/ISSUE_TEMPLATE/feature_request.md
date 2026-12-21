@@ -1,21 +1,19 @@
 ---
 name: Feature request
-about: Suggest an idea for Waves
+about: Suggest a new way to browse, mix or perform with Decks
 title: ""
 labels: enhancement
 assignees: ""
 ---
 
-## The problem
+## What are you trying to do?
 
-What are you trying to do that Waves makes hard today?
+Describe the moment in your mix when this would help. Which players and outputs are you using?
 
-## Proposed solution
+## How should it work?
 
-What would you like Waves to do?
+Describe the controls you would use and what you and your listeners should hear.
 
-## Charter fit
+## How would you test it?
 
-Waves aims to stay a native, quiet per-app mixer (not a DAW or EQ suite). How
-does this fit that scope? See [`docs/PRODUCT.md`](../../docs/PRODUCT.md) /
-[`docs/DESIGN.md`](../../docs/DESIGN.md).
+Give one example that would show the feature working. If it relates to the [Decks roadmap](https://github.com/Xavier577/Decks/blob/main/PLAN.md), mention the milestone or issue.

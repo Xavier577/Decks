@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Report a problem with Waves
+about: Report a problem with Decks
 title: ""
 labels: bug
 assignees: ""
@@ -8,7 +8,7 @@ assignees: ""
 
 ## What happened
 
-A clear description of the bug and what you expected instead.
+Describe what you expected and what you saw or heard. Did the other deck keep playing?
 
 ## Steps to reproduce
 
@@ -16,20 +16,13 @@ A clear description of the bug and what you expected instead.
 2.
 3.
 
-## Diagnostics
+## Setup
 
-Paste the output of **Waves › Settings › Diagnostics › Copy Diagnostics**.
-Diagnostics contain no audio samples, but may include app and device names,
-identifiers, route states, and errors. Review and redact the output before
-posting if it contains information you do not want to share publicly.
+- Decks version and macOS version
+- Player on each deck, including browser and extension version if relevant
+- Output type, such as built-in speakers, USB interface or Bluetooth
+- Whether Live stems was enabled
 
-```
-<paste here>
-```
+## Additional details
 
-## Environment
-
-- Waves version:
-- macOS version:
-- Output device(s) involved (e.g. built-in speakers, AirPods):
-- Affected app(s) (e.g. Safari, Spotify):
+Include any error message or steps that restored playback. This is a public issue. Remove pairing codes, account details, private links and device identifiers from screenshots and logs.
