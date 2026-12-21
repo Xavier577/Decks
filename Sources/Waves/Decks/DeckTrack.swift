@@ -116,7 +116,7 @@ private final class CoverPolicy: NSObject, URLSessionTaskDelegate {
 }
 
 enum DeckLookupIssue: Error, Equatable {
-  case permission, multipleTabs, noTab, temporary
+  case permission, multipleTabs, noTab, temporary, disconnected, reload
 
   var message: String {
     switch self {
@@ -124,6 +124,8 @@ enum DeckLookupIssue: Error, Equatable {
     case .multipleTabs: "Keep one YouTube Music tab open"
     case .noTab: "Open a YouTube Music tab"
     case .temporary: "Retrying track info…"
+    case .disconnected: "Connect the browser extension"
+    case .reload: "Reload YouTube Music"
     }
   }
 }
@@ -190,7 +192,7 @@ enum DeckMetadata {
   }
 
   static func cover(_ url: URL) async throws -> Data? {
-    guard let data = try await fetch(url, limit: 2_000_000, types: ["image/jpeg", "image/png"]),
+    guard let data = try await fetch(url, limit: 2_000_000, types: ["image/jpeg", "image/png", "image/webp"]),
       let source = CGImageSourceCreateWithData(data as CFData, nil),
       let image = CGImageSourceCreateThumbnailAtIndex(
         source, 0,

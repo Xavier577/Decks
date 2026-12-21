@@ -18,6 +18,7 @@ final class DeckSession {
   var searchAlbumCovers = false
   var presets = DeckPresets()
   let library: DeckLibrary
+  let browsers: DeckBrowserBridge
   private(set) var visuals: [DeckSide: DeckVisuals] = [:]
   @ObservationIgnored private var visualization: Task<Void, Never>?
   private(set) var stemStatuses: [DeckSide: DeckStemStatus] = [:]
@@ -38,12 +39,14 @@ final class DeckSession {
   init(presetDefaults: UserDefaults? = nil) {
     presets = DeckPresets(defaults: presetDefaults)
     library = DeckLibrary(defaults: presetDefaults)
+    browsers = DeckBrowserBridge(defaults: presetDefaults)
   }
 
   // A prepared backend lets integration tests drive the same UI actions and
   // shutdown path with fixture controllers, without prompting for capture.
   init(readyBackend: WorkspaceAudioControlBackend, snapshot: AudioSessionSnapshot, output: AudioDevice, alternatives: [AudioDevice] = []) {
     library = DeckLibrary()
+    browsers = DeckBrowserBridge()
     engine = readyBackend
     self.output = output.id
     devices = [output] + alternatives

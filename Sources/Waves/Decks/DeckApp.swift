@@ -11,6 +11,7 @@ final class DeckDelegate: NSObject, NSApplicationDelegate {
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     guard !quitting else { return .terminateLater }
     quitting = true
+    session.browsers.stop()
     let deadline = Task {
       try? await Task.sleep(for: .seconds(5))
       if !Task.isCancelled, quitting {

@@ -41,6 +41,8 @@ int main(int argc, char** argv) {
     for (float voice : {0.f, 1.f}) {
       pipe->reset();
       do { render(voice, 1 - voice); } while (pipe->sequence < pipe->delay);
+      assert(pipe->delay == (hz == 48000 ? 9 : 7));
+      const auto prior = pipe->misses.load();
       predict();
       render(voice, 1 - voice);
       const float expected = voice ? 0.2f : 0.5f;
@@ -53,6 +55,7 @@ int main(int argc, char** argv) {
       predict();
       render(voice, 1 - voice);
       assert(output.back() == expected);
+      assert(pipe->misses.load() == prior + 2 && pipe->status.load() == 1);
       render(0, 0);
       assert(output.back() == 0);
       render(1, 1);

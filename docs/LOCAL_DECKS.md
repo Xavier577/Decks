@@ -2,7 +2,7 @@
 
 This is an ad hoc development build for the current Mac. The temporary name is Decks. It runs without the upstream mixer, updater, login item, socket, URL scheme or saved mix. Do not run two mixers against the same apps.
 
-For the optional live vocal separator, use the [Decks 0.5.0 listening test and build instructions](DECKS_STEMS.md#live-listening-test).
+For the optional live vocal separator, use the [Decks 0.5.4 listening test and build instructions](DECKS_STEMS.md#live-listening-test).
 
 ## Start
 
@@ -12,7 +12,7 @@ Open `dist/Decks.app` from this checkout. To rebuild after source changes, quit 
 ./script/build_decks.sh --run
 ```
 
-Use `./script/build_decks.sh --stage` to prepare a separate versioned bundle in `dist/0.5.0/Decks.app` without interrupting an older live session. Quit the previous build before opening the new one.
+Use `./script/build_decks.sh --stage` to prepare a separate versioned bundle in `dist/0.5.4/Decks.app` without interrupting an older live session. Quit the previous build before opening the new one.
 
 The local script builds the SwiftPM Waves executable for this Mac, assembles a separate bundle with identifier `local.xavier577.decks` and verifies its ad hoc signature. The ordinary upstream script launches a different application. A rebuild may require macOS to ask for audio permission again.
 
@@ -24,7 +24,35 @@ The local script builds the SwiftPM Waves executable for this Mac, assembles a s
 6. Disconnect the selected output during a mix. Decks follows the current macOS default once it is available. Check the output name, both volumes, EQ, mute, bass cut and crossfader position. Reconnecting the previous output should leave the mix on the working device. If the default is slow to appear, the app keeps checking. If reconnection fails, use **Retry** or choose another output. These actions keep the current mix in memory. **Bypass** and quitting end the session.
 7. Pause playback or turn the players down before **Bypass** (⇧⌘B) or quit. Either can restore native levels even if muted here. To add a second deck or change players, bypass and find sources again.
 
-## Playback and playlists in 0.5.0
+## Connect YouTube Music in 0.5.4
+
+Pause your players, quit the previous build and open `dist/0.5.4/Decks.app`. Keep the Extensions folder next to the app. Choose **Extensions** immediately left of **Track info**. The setup link on an unavailable timeline opens the same options for that deck. Connect Chrome first, then repeat for Safari. Only enable the extension on **music.youtube.com**. The extension path works with **Allow JavaScript from Apple Events** switched off.
+
+### Chrome
+
+If you already paired the unpacked Chrome extension, keep its existing folder path. Copy the five files from the new Chrome folder into that folder, then click **Reload** on **Decks for YouTube Music** in `chrome://extensions` and refresh the music tab. Check for version **0.5.4** and **Connected**. Installing a second copy in a different folder can create a second extension ID.
+
+1. In Decks choose **Chrome → Show Chrome folder**. In Chrome go to `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select `dist/0.5.4/Extensions/Chrome`. Leave the folder in place. Chrome may disable an unpacked extension if you switch Developer mode off. Keep Developer mode enabled only if you’re comfortable allowing local extensions.
+2. Click **Copy pairing code** in Decks. In Chrome’s Extensions menu open **Decks for YouTube Music**, paste the code and click **Connect**. Keep this code private.
+3. Look for **Connected** in Decks. Reload your YouTube Music tab once after installation. Use one music tab in one profile per browser.
+
+### Safari
+
+1. In **Safari → Settings → Advanced** enable **Show features for web developers** if needed. In **Settings → Developer** choose **Add Temporary Extension**. Authenticate if prompted and choose `dist/0.5.4/Extensions/Safari`. Enable the extension and grant access to YouTube Music.
+2. Choose **Extensions → Safari** in Decks. Copy its separate code, paste it in the Decks toolbar popup in Safari and click **Connect**. Reload the YouTube Music tab.
+3. Safari removes [temporary extensions](https://developer.apple.com/documentation/safariservices/running-your-safari-web-extension) on quit or after 24 hours. Add the folder again and pair again if necessary. This local build does not include a permanent Safari installer.
+
+### Check both decks
+
+Start a song in each browser, assign the two sources, and fade out the deck under test. Check **Track info**, previous, play/pause, next, **Timeline** and **Playlists → Read tab**. Open the **Up next** panel in YouTube Music before checking **Playlists → Up next** in Decks. Check duplicates, the current song, paused seeking and song changes. Opening a second music tab in the same browser should block commands to that browser.
+
+Let one song run into the next with **Timeline** on. Compare elapsed time and duration to the YouTube Music player bar. Check that the artist and cover follow the song. With the deck faded out, seek to the middle of the second song. A drag across a song change should be rejected. Check that **Up next** skips the current row and hidden alternate versions but preserves separately queued repeats. Try **Read tab** on a long playlist with emoji in its titles.
+
+The extension reads the loaded page on demand. Queue order and artwork depend on the player exposing them. The queue shows up to 50 loaded items after the selected song. **Read tab** returns up to 250 unique track or playlist links. Neither feature synchronizes the full account library. No Google credentials are entered into Decks.
+
+Copying a code starts a listener on `127.0.0.1:49382` and selects the extension for that browser. The key is stored in local preferences and extension storage. Treat clipboard copies like a password. The app and extension authenticate using fresh challenges and signed messages. Audio stays in the mixer. If a paired extension disconnects, commands fail until it reconnects. Choose **Forget** in Decks to revoke the key and return to Apple Events for that browser. Choose **Forget pairing** in the toolbar popup to erase its local copy. Forgetting all browsers stops the listener.
+
+## Playback and playlists in 0.5.4
 
 1. Start a mix with Spotify Desktop and YouTube Music in Chrome or Safari. Keep one YouTube Music tab per browser. Fade out the deck you’re testing. Leave **Track info** off to check that the playback controls work independently.
 2. Test previous, play/pause and next on each live deck. Confirm only the intended player responds and the crossfader, volume, EQ and stems stay put. Pausing a source can make its audio stream disappear. If macOS drops the route, follow the recovery message.
@@ -32,14 +60,30 @@ The local script builds the SwiftPM Waves executable for this Mac, assembles a s
 4. On a YouTube Music deck, choose **Read tab** to list playlist and track links already loaded on that page. Scroll in the browser and refresh to pick up more. Use the bookmark icon to keep or remove a link. Open a second YouTube Music tab in the same browser and verify that commands are refused.
 5. Restart Decks and check your saved links. Only names and canonical IDs for explicitly saved items persist on this Mac. Chrome and Safari share the YouTube Music list. Spotify has a separate list. This build does not synchronize account libraries or enumerate tracks inside a Spotify playlist.
 
-macOS may request Automation permission for the selected player. YouTube Music transport buttons and **Read tab** also depend on the browser allowing JavaScript from Apple Events. This is a browser-wide setting. Decks does not change it. Leave it disabled if you prefer to control playback in the browser. Opening saved links and using Track info still work with Automation alone. The built-in player commands use fixed selectors and can stop working if YouTube changes its player.
+### Cueing a transition
+
+1. Fade out the incoming deck and click **Timeline** on that deck. The left side shows elapsed and total time. The right side counts down to the end. Each deck reads its own player independently while its timeline is shown.
+2. Click the bar to jump or drag to preview the destination and release to seek. The focused bar accepts left and right arrows for one-second adjustments. A seek keeps the current play or pause state. If the song changes during a drag, Decks rejects the stale seek.
+3. Line up the incoming song and move the crossfader when ready. The timeline describes the source player. Headphones, live stems and wireless output can add audible delay. Live streams, ads and unseekable tracks may have no timeline.
+
+### Spotify Up next
+
+Open **Queue** beside Spotify Desktop’s play bar and leave the **Queue** tab selected. In Decks, choose **Playlists → Up next** on the Spotify deck. If you choose to grant Accessibility access, use **System Settings → Privacy & Security → Accessibility**, enable the new Decks build and click **Refresh**. This macOS permission is broader than Spotify alone.
+
+While this view is open, Decks reads the English Spotify Queue panel locally. It displays up to 50 loaded rows in playback order, including duplicates, and refreshes every five seconds. After an error, use **Refresh**. The queue is read-only and temporary. Edit the order in Spotify. The cover picker below a YouTube Music title controls artwork only.
+
+### Browser permissions
+
+**Extensions** offers two setup methods. The recommended extension limits page access to YouTube Music. Choose **Apple Events** for browser-specific JavaScript instructions. This alternative allows other apps with Automation access to run scripts on other sites. Decks leaves the browser-wide setting unchanged.
+
+Paired browsers use the extension. For unpaired browsers, Decks uses macOS Automation. In that mode **Timeline**, transport buttons and **Read tab** require the browser-wide JavaScript from Apple Events setting. Opening saved links and reading tab titles work with Automation alone. Both methods depend on the YouTube Music interface and may need updates if the site changes.
 
 ## Visual listening pass
 
 1. Play different songs in Chrome and Safari, assign one browser per deck and start the mix. The upper displays show 3.2 seconds of input peaks and a 32-band log-frequency spectrum. The thin meters underneath show output levels. Fading one side out keeps its input display active. Muting, pausing, switching output and bypassing should clear stale data. Reduce Motion lowers the chart update rate.
 2. Give each song at least four seconds of steady rhythm. BPM is estimated from up to twelve seconds of recent onsets. Check a known tempo, a quiet passage and a song change. Sparse or syncopated music can produce no reading, half tempo or double tempo. Decks never adjusts the speed or sync of a player.
-3. **Track info** starts off. Open one YouTube Music tab in each browser and turn it on in Decks. You can play from search, home, an album, a playlist or a watch page. Allow Decks access to the selected browsers if prompted by macOS. Track info uses tab titles and does not run page scripts. If a browser has more than one YouTube Music tab, close the extras. The title lookup retries automatically. The tab title may omit the artist or remain generic until playback starts.
-4. Choose **Enable with album search** for covers when a browser lacks a usable YouTube thumbnail. Decks sends just the displayed song title to `api.deezer.com` and loads a cover from Deezer's image service. The first exact title match is an estimate. Open the artist and match count below the track title to select another recording. A version such as a remix or a slowed edit must match the full title. **Enable without search** keeps the title and any provider thumbnail without using the catalog.
+3. **Track info** starts off. Open one YouTube Music tab in each browser and turn it on in Decks. You can play from search, home, an album, a playlist or a watch page. Allow Decks access to the selected browsers if prompted by macOS. Track info reads the player bar through paired extensions and uses tab titles for unpaired browsers. If a browser has more than one YouTube Music tab, close the extras. The title lookup retries automatically. The tab title may omit the artist or remain generic until playback starts.
+4. Choose **Enable with album search** for covers when a browser lacks a usable YouTube thumbnail. Decks sends just the displayed song title to `api.deezer.com` and loads a cover from Deezer's image service. The first exact title match is an estimate. Open the artist and cover count below the track title to choose a different cover for the same song. A version such as a remix or a slowed edit must match the full title. **Enable without search** keeps the title and any provider thumbnail without using the catalog.
 5. Change songs while leaving the same search results page open. The track header should refresh in about three seconds even if an image is still loading. Turn **Track info** off to clear both headers and reset the album search option. If macOS denies access, check System Settings → Privacy & Security → Automation → Decks for the browser. Decks does not change permission settings.
 6. YouTube video IDs go to `i.ytimg.com` for thumbnails. Spotify supplies track and artist when available and sends cover IDs to `i.scdn.co`. Music supplies text only. Artwork requests use an ephemeral session. Audio and browser history stay on the Mac. Decks does not persist song titles or covers.
 7. Adjust Low, Mid and High. Open the sliders menu beside **Reset**, choose **Save EQ as…** and name the preset. Apply it on the opposite side and confirm that volume, mute, filter, echo, stem levels and fader stay unchanged. Bass cut and its underlying Low value both travel with the preset. Relaunch and confirm the name remains, then use **Delete saved preset**. Only saved presets persist in the Decks preferences domain.
@@ -48,7 +92,7 @@ The visual feed copies up to two input channels into a fixed 32,768-frame ring p
 
 ## Filter, echo and master listening pass
 
-Start with the Mac and players turned down. Look for **LOCAL 0.5.0** in the title bar. In **EQ**, hover over ⓘ beside Low, Mid, High or Bass cut for a listening tip. Click the icon or focus it and press Space to keep the tip open. Press Escape to dismiss it. You can read these tips before starting a mix.
+Start with the Mac and players turned down. Look for **LOCAL 0.5.4** in the title bar. In **EQ**, hover over ⓘ beside Low, Mid, High or Bass cut for a listening tip. Click the icon or focus it and press Space to keep the tip open. Press Escape to dismiss it. You can read these tips before starting a mix.
 
 1. On a single playing deck, select **FX**. Sweep **Filter** left to cut the highs (LP) and right to cut the lows (HP). Click its reading to return to **Dry**. Listen for clicks as you cross the center.
 2. Raise **Echo** on a vocal or short drum hit. At zero **Feedback**, listen for one repeat after 375 ms. Increase feedback for a longer decay. Mute, wait, then unmute. An old repeat should never return. Try **Clear FX** with EQ and volume adjusted. Both should stay put. A dot on a tab indicates active processing.

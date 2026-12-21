@@ -108,3 +108,94 @@ import Testing
     #expect(throws: DeckError.self) { try DeckCommand.browsePage.interpret(result, player: .spotify) }
   }
 }
+extension DeckPlaybackTests {
+  @Test func spotifyTimeAndSeek() throws {
+    let id = "spotify:track:0123456789abcdefghijAB"
+    let time = try DeckCommand.readPosition("\(id)|31420|194423|1\n", player: .spotify)
+    #expect(DeckPosition.clock(time.position) == "0:31")
+    #expect(DeckPosition.clock(time.duration) == "3:14")
+    #expect(DeckPosition.clock(3702000) == "1:01:42")
+    #expect(time.elapsed(after: 0.5) == 31920)
+    #expect(time.seek(fraction: -1).milliseconds == 0)
+    #expect(time.seek(fraction: 2).milliseconds == 194422)
+    let seek = DeckCommand.seek(.init(time, to: 80450))
+    let script = try seek.script(for: .spotify)
+    #expect(script.contains("set player position to (80450 / 1000)"))
+    #expect(script.contains("if decksID is not \"\(id)\""))
+    #expect(!script.contains("playpause"))
+    #expect(throws: DeckError.self) { try seek.interpret("changed", player: .spotify) }
+    #expect(DeckPosition("\(id)|0|123|1", player: .chrome) == nil)
+    #expect(DeckPosition("\(id)\"|0|100|0", player: .spotify) == nil)
+    #expect(DeckPosition("123|0|0|1", player: .safari) == nil)
+    #expect(DeckPosition("123|0|Infinity|1", player: .chrome) == nil)
+    #expect(DeckPosition("123|0|42|1", player: .spotify) == nil)
+  }
+
+  @Test func seekingOnlyChangesSelectedSongAndPreservesPause() throws {
+    let context = try #require(JSContext())
+    context.evaluateScript(
+      """
+      var location = {origin:'https://music.youtube.com'};
+      var m = {currentSrc:'blob:local', currentTime:12.5, duration:200, paused:true,
+        seekable:{length:1,start:()=>0,end:()=>200}};
+      var document = {querySelector: s => s === 'video.html5-main-video' ? m : null};
+      """)
+    let read = try #require(DeckCommand.position.javascript)
+    let reply = try #require(context.evaluateScript(read)?.toString())
+    let time = try DeckCommand.readPosition(reply, player: .safari)
+    #expect(time.duration == 200000)
+    #expect(time.elapsed(after: 1) == 12500)
+    let seek = try #require(DeckCommand.seek(time.seek(fraction: 0.75)).javascript)
+    #expect(context.evaluateScript(seek)?.toString() == "ok")
+    #expect(context.evaluateScript("m.currentTime")?.toDouble() == 150)
+    #expect(context.evaluateScript("m.paused")?.toBool() == true)
+    context.evaluateScript("m.currentTime = 1; m.currentSrc = 'blob:next'")
+    #expect(context.evaluateScript(seek)?.toString() == "changed")
+    #expect(context.evaluateScript("m.currentTime")?.toDouble() == 1)
+    context.evaluateScript("m.currentSrc = 'blob:local'; m.seekable.end = () => 100")
+    #expect(context.evaluateScript(seek)?.toString() == "unseekable")
+    context.evaluateScript("m.duration = Infinity")
+    #expect(context.evaluateScript(read)?.toString() == "unseekable")
+    context.evaluateScript("location.origin = 'https://example.org'")
+    #expect(context.evaluateScript(seek)?.toString() == "no-tab")
+    #expect(context.evaluateScript("m.currentTime")?.toDouble() == 1)
+  }
+
+  @Test func gaplessClockAndSeeksStayRelativeToTheSong() throws {
+    let context = try #require(JSContext())
+    context.evaluateScript(
+      """
+      var location = {origin:'https://music.youtube.com'};
+      var m = {currentSrc:'blob:shared', currentTime:184, duration:293, paused:true,
+        seekable:{length:1,start:()=>0,end:()=>293}};
+      var metadata = {'.title':'Song', '.time-info':'0:33 / 2:24'};
+      var bar = {querySelector:s=>metadata[s] ? {textContent:metadata[s]} : null};
+      var document = {querySelector:s=>s==='ytmusic-player-bar' ? bar : s==='video.html5-main-video' ? m : null};
+      """)
+    let code = try #require(DeckCommand.position.javascript).replacingOccurrences(of: "\n", with: " ")
+    let result = try #require(context.evaluateScript(code)?.toString())
+    let time = try DeckCommand.readPosition(result, player: .chrome)
+    #expect(time.position == 33000)
+    #expect(time.duration == 144000)
+    let seek = try #require(DeckCommand.seek(time.seek(fraction: 0.5)).javascript)
+    #expect(context.evaluateScript(seek)?.toString() == "ok")
+    #expect(context.evaluateScript("m.currentTime")?.toInt32() == 223)
+    context.evaluateScript("metadata['.title']='Another'; metadata['.time-info']='0:02 / 2:24'")
+    #expect(context.evaluateScript(seek)?.toString() == "changed")
+  }
+
+  @Test func malformedLinkDoesNotDiscardThePage() throws {
+    let reply = #"[null,["Bad",3],["Song","https://music.youtube.com/watch?v=abcdefghijk"]]"#
+    let items = try DeckCommand.browsePage.interpret(reply, player: .chrome)
+    #expect(items.map(\.name) == ["Song"])
+    #expect(throws: DeckError.self) { try DeckCommand.browsePage.interpret("invalid", player: .chrome) }
+  }
+
+  @Test func spotifyQueueExcludesCurrentSongAndHistory() {
+    #expect(DeckSpotifyQueue.upcoming("Next up"))
+    #expect(DeckSpotifyQueue.upcoming("Next in queue"))
+    #expect(!DeckSpotifyQueue.upcoming("Now playing"))
+    #expect(!DeckSpotifyQueue.upcoming("Recently played"))
+    #expect(!DeckSpotifyQueue.upcoming("Playlist"))
+  }
+}

@@ -17,12 +17,13 @@ struct DeckWorkspace: View {
 
   var body: some View {
     VStack(spacing: 12) {
-      HStack(spacing: 10) {
+      HStack(spacing: 7) {
         Image(systemName: "waveform").font(.system(size: 23, weight: .bold)).foregroundStyle(mint)
         Text("Decks").font(.system(size: 24, weight: .bold, design: .rounded))
-        Text("LOCAL  0.5.0").font(.system(size: 10, weight: .bold)).tracking(1.2)
+        Text("LOCAL  0.5.4").font(.system(size: 10, weight: .bold)).tracking(1.2)
           .padding(.horizontal, 7).padding(.vertical, 4).background(.white.opacity(0.08), in: Capsule())
         Spacer()
+        DeckBrowserSetup(bridge: session.browsers)
         Button {
           if session.showTrackInfo { session.showTrackInfo = false } else { confirmTrackInfo = true }
         } label: {
@@ -40,7 +41,7 @@ struct DeckWorkspace: View {
           }
           Button("Enable without search") { session.showTrackInfo = true }
         } message: {
-          Text("Decks reads the selected players using macOS Automation. Keep one YouTube Music tab per browser. YouTube and Spotify receive cover IDs. Optional album search sends the song title to Deezer when a browser has no usable cover. Matches may be approximate. Audio stays on this Mac.")
+          Text("Decks reads the selected players using paired extensions or macOS Automation. Keep one YouTube Music tab per browser. Google and Spotify receive cover requests. Optional album search sends the song title to Deezer when a browser has no usable cover. Matches may be approximate. Audio stays on this Mac.")
         }
         if DeckStemModule.bundled != nil {
           Toggle("Live stems", isOn: $session.enableStems)
@@ -327,7 +328,7 @@ private struct DeckStrip: View {
   private var name: String { "Deck " + side.rawValue }
 
   var body: some View {
-    VStack(spacing: 8) {
+    VStack(spacing: 7) {
       HStack {
         Text(name.uppercased()).tracking(1.5).font(.system(size: 12, weight: .bold)).foregroundStyle(side.tint)
         if active {
@@ -346,7 +347,7 @@ private struct DeckStrip: View {
       }
       if active {
         DeckTrackLabel(session: session, side: side, tint: side.tint)
-          .padding(.horizontal, 8).padding(.vertical, 4)
+          .padding(.horizontal, 8).padding(.vertical, 2)
           .help("Estimated tempo from the incoming audio. A dash means no steady beat yet.")
         if let target = DeckTarget(session, side) {
           DeckTransport(session: session, side: side, target: target, tint: side.tint)
@@ -422,11 +423,11 @@ private struct DeckStrip: View {
       case .failed: "Stems failed · Try Original"
       case .priming: controls.muted ? "Stems paused" : "Preparing stems…"
       case .fallback: "Late · Stems fading"
-      case .ready: status.misses == 0 ? "Stems ready" : "Stems · \(status.misses) late"
+      case .ready: status.misses == 0 ? "Stems ready" : "Ready · \(status.misses) late total"
       }
     Text(message).font(.caption).lineLimit(1)
       .foregroundStyle(status.state == .ready ? side.tint : amber)
-      .help("Late blocks fade the isolated part out. Original restores the full song. Use a 44.1 or 48 kHz stereo output.")
+      .help("Late counts missed blocks since this route started. Ready means the latest block arrived on time. Late blocks fade the isolated part out. Original restores the full song. Use a 44.1 or 48 kHz stereo output.")
   }
 
   @ViewBuilder private var stems: some View {

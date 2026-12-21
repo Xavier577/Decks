@@ -763,9 +763,24 @@ extension DeckMixTests {
     #expect(names.contains("Track info"))
     #expect(names.contains("Deck A play or pause"))
     #expect(names.contains("Deck B playlists"))
+    #expect(names.contains("Extensions"))
+    try view.perform("accessibilityPerformPress", on: "Deck A timeline")
+    try view.perform("accessibilityPerformPress", on: "Deck B timeline")
+    #expect(view.height() <= 610)
     let target = try #require(DeckTarget(session, .a))
     #expect(target.service == .spotify)
-    #expect(DeckTarget(session, .b)?.service == .youtube)
+    await #expect(throws: DeckError.self) {
+      try await target.position(session: session, side: .b)
+    }
+    let browser = try #require(DeckTarget(session, .b))
+    #expect(browser.service == .youtube)
+    await #expect(throws: DeckError.self) {
+      try await browser.queue(session: session, side: .b)
+    }
+    let sample = try #require(DeckPosition("spotify:track:0123456789abcdefghijAB|500|30000|1", player: .spotify))
+    await #expect(throws: DeckError.self) {
+      try await target.perform(.seek(sample.seek(fraction: 0.5)), session: session, side: .b)
+    }
     if let path = ProcessInfo.processInfo.environment["DECKS_QA_OUTPUT"] {
       let content = try #require(view.window.contentView)
       let bitmap = try #require(content.bitmapImageRepForCachingDisplay(in: content.bounds))

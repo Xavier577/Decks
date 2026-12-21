@@ -124,7 +124,11 @@ struct DeckMix: Equatable, Sendable {
 
 struct DeckError: LocalizedError {
   let message: String
-  init(_ message: String) { self.message = message }
+  let offersBrowserSetup: Bool
+  init(_ message: String, offersBrowserSetup: Bool = false) {
+    self.message = message
+    self.offersBrowserSetup = offersBrowserSetup
+  }
   var errorDescription: String? { message }
 }
 

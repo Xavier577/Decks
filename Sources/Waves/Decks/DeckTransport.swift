@@ -6,29 +6,46 @@ struct DeckTransport: View {
   let target: DeckTarget
   let tint: Color
   @State private var showingLibrary = false
+  @State private var showTimeline = false
   @State private var busy = false
   @State private var issue: String?
   @State private var page: [DeckBookmark]?
   @State private var query = ""
   @State private var adding = false
+  @State private var showQueue = false
   @State private var title = ""
   @State private var address = ""
 
   var body: some View {
-    HStack(spacing: 8) {
-      control(.previous, "backward.end.fill", "Previous track")
-      control(.toggle, "playpause.fill", "Play or pause")
-      control(.next, "forward.end.fill", "Next track")
-      if busy { ProgressView().controlSize(.small) }
-      Spacer()
-      Button {
-        showingLibrary = true
-      } label: {
-        Label("Playlists", systemImage: "music.note.list")
+    VStack(spacing: 3) {
+      HStack(spacing: 8) {
+        control(.previous, "backward.end.fill", "Previous track")
+        control(.toggle, "playpause.fill", "Play or pause")
+        control(.next, "forward.end.fill", "Next track")
+        if busy { ProgressView().controlSize(.small) }
+        Spacer()
+        Button {
+          showTimeline.toggle()
+        } label: {
+          Label("Timeline", systemImage: showTimeline ? "clock.fill" : "clock")
+            .foregroundStyle(showTimeline ? tint : .secondary)
+        }
+        .controlSize(.small)
+        .accessibilityValue(showTimeline ? "On" : "Off")
+        .accessibilityLabel("Deck \(side.rawValue) timeline")
+        .help("Read this player’s song position and duration. Click or drag the timeline to seek.")
+        Button {
+          showingLibrary = true
+        } label: {
+          Label("Playlists", systemImage: "music.note.list")
+        }
+        .controlSize(.small)
+        .accessibilityLabel("Deck \(side.rawValue) playlists")
+        .popover(isPresented: $showingLibrary) { library }
       }
-      .controlSize(.small)
-      .accessibilityLabel("Deck \(side.rawValue) playlists")
-      .popover(isPresented: $showingLibrary) { library }
+      if showTimeline {
+        DeckTimeline(session: session, side: side, target: target, tint: tint, busy: busy, send: send)
+      }
     }
     .alert(
       "Deck \(side.rawValue) · \(target.service.rawValue)",
@@ -84,9 +101,17 @@ struct DeckTransport: View {
       HStack {
         Text("\(target.service.rawValue) · Deck \(side.rawValue)").font(.headline)
         Spacer()
-        Button(adding ? "Cancel" : "Add link") { adding.toggle() }
+        if (target.player == .spotify || session.browsers.enabled(target.player)) && !adding {
+          Button(showQueue ? "Saved" : "Up next") { showQueue.toggle() }
+            .help("Read upcoming songs from the selected player")
+        }
+        if !showQueue {
+          Button(adding ? "Cancel" : "Add link") { adding.toggle() }
+        }
       }
-      if adding {
+      if showQueue {
+        DeckQueueView(session: session, side: side, target: target, tint: tint)
+      } else if adding {
         TextField("Playlist or track name", text: $title)
         TextField("Paste a \(target.service.rawValue) share link", text: $address)
         HStack {
@@ -136,7 +161,7 @@ struct DeckTransport: View {
         Divider()
         Text(
           target.player.isBrowser
-            ? "Open replaces the YouTube Music page on this deck and can interrupt playback. Read tab and playback controls need JavaScript from Apple Events."
+            ? "Open replaces this deck’s YouTube Music page and can interrupt playback. Read tab lists links loaded on the page."
             : "Playlists open in Spotify Desktop. Selecting a track starts playback on this deck."
         )
         .foregroundStyle(.secondary).font(.caption).fixedSize(horizontal: false, vertical: true)
@@ -144,7 +169,7 @@ struct DeckTransport: View {
     }
     .frame(width: 350).padding(16).disabled(busy)
     .onDisappear {
-      page = nil; query = ""; adding = false; address = ""; title = ""
+      showQueue = false; page = nil; query = ""; adding = false; address = ""; title = ""
     }
   }
 
@@ -169,5 +194,72 @@ struct DeckTransport: View {
       .help(saved == nil ? "Save on this Mac" : "Remove from saved links")
       .accessibilityLabel(saved == nil ? "Save \(item.name)" : "Remove \(item.name) from saved links")
     }.controlSize(.small).padding(.vertical, 4)
+  }
+}
+private struct DeckQueueView: View {
+  let session: DeckSession
+  let side: DeckSide
+  let target: DeckTarget
+  let tint: Color
+  @State private var rows: [DeckQueueItem] = []
+  @State private var problem: String?
+  @State private var refresh = 0
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      HStack {
+        Text("UP NEXT").font(.caption.bold()).tracking(1).foregroundStyle(tint)
+        Spacer()
+        Button("Refresh", systemImage: "arrow.clockwise") { refresh += 1 }
+          .controlSize(.small)
+      }
+      if let problem {
+        Text(problem).fixedSize(horizontal: false, vertical: true)
+        if target.player == .spotify, !AXIsProcessTrusted(),
+          let settings = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+        {
+          Button("Open Accessibility Settings") { NSWorkspace.shared.open(settings) }
+        }
+      } else if rows.isEmpty {
+        Text("Reading upcoming songs…").foregroundStyle(.secondary)
+      } else {
+        ScrollView {
+          LazyVStack(alignment: .leading, spacing: 12) {
+            ForEach(rows) { item in
+              HStack(spacing: 10) {
+                Text(String(item.id)).monospacedDigit().foregroundStyle(tint).frame(width: 22, alignment: .trailing)
+                VStack(alignment: .leading, spacing: 2) {
+                  Text(item.title).lineLimit(1).help(item.title)
+                  if !item.artists.isEmpty {
+                    Text(item.artists).lineLimit(1).foregroundStyle(.secondary).font(.caption)
+                  }
+                }
+                Spacer()
+              }
+              .accessibilityElement(children: .combine)
+            }
+          }
+        }.frame(height: 240)
+      }
+      Divider()
+      Text(target.player.isBrowser ? "Shows up to 50 loaded songs after the current track. Keep Up next open in YouTube Music." : "Shows up to 50 loaded songs in queue order. Keep Spotify’s Queue open. Make changes in Spotify.")
+        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+    .task(id: refresh) {
+      while !Task.isCancelled {
+        do {
+          let result = try await target.queue(session: session, side: side)
+          try Task.checkCancellation()
+          rows = result
+          problem = result.isEmpty ? "No upcoming tracks found." : nil
+        } catch {
+          guard !Task.isCancelled else { return }
+          problem = error.localizedDescription
+          rows = []
+          return
+        }
+        do { try await Task.sleep(for: .seconds(5)) } catch { return }
+      }
+    }
   }
 }

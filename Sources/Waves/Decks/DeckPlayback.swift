@@ -5,12 +5,15 @@ enum DeckCommand: Equatable, Sendable {
   case previous, toggle, next
   case open(DeckLink)
   case browsePage
+  case position, seek(DeckPosition.Seek)
 
   // Scripts contain only fixed selectors and instructions. Never pass a
   // playlist label, URL from a page, or free-form input to osascript.
   var javascript: String? {
     let selector: String
     switch self {
+    case .position: return DeckPosition.youtube(nil)
+    case .seek(let seek): return DeckPosition.youtube(seek)
     case .previous: selector = ".previous-button"
     case .toggle: selector = "#play-pause-button"
     case .next: selector = ".next-button"
@@ -22,7 +25,7 @@ enum DeckCommand: Equatable, Sendable {
           const rows = [], seen = new Set();
           for (const a of document.querySelectorAll('a[href]')) {
             if (a.origin !== location.origin || !['/playlist','/watch'].includes(a.pathname)) continue;
-            const name = (a.innerText || '').trim().slice(0,160);
+            const name = Array.from((a.innerText || '').trim()).slice(0,160).join('');
             if (!name || a.href.length > 2048 || seen.has(a.href)) continue;
             rows.push([name,a.href]);
             seen.add(a.href);
@@ -52,13 +55,15 @@ enum DeckCommand: Equatable, Sendable {
     if player == .spotify {
       let instruction: String
       switch self {
+      case .position: instruction = DeckPosition.spotify(nil)
+      case .seek(let seek): instruction = DeckPosition.spotify(seek)
       case .previous: instruction = "previous track"
       case .toggle: instruction = "playpause"
       case .next: instruction = "next track"
       case .open(let link) where link.kind == .track: instruction = "play track \"\(link.id)\""
       default: throw DeckError("Open the playlist in Spotify.")
       }
-      body = instruction + "\nreturn \"ok\""
+      body = self == .position ? instruction : instruction + "\nreturn \"ok\""
     } else {
       let action: String
       if case .open(let link) = self {
@@ -99,24 +104,41 @@ enum DeckCommand: Equatable, Sendable {
       """
   }
 
-  func interpret(_ output: String, player: DeckPlayer) throws -> [DeckBookmark] {
+  private func checked(_ output: String) throws -> String {
     let reply = output.trimmingCharacters(in: .whitespacesAndNewlines)
     switch reply {
     case "multiple-tabs": throw DeckError(DeckLookupIssue.multipleTabs.message + " in this browser.")
     case "no-tab": throw DeckError(DeckLookupIssue.noTab.message + " in this browser.")
     case "decks-error:-1743", "decks-error:-1744": throw DeckError(DeckLookupIssue.permission.message + ".")
     case "decks-error:8", "decks-error:12":
-      throw DeckError("This browser blocks JavaScript from Apple Events. Saved links still work. You can also use the controls in YouTube Music.")
+      throw DeckError("Open Extensions beside Track info and connect the recommended YouTube Music extension. Alternatively, enable Allow JavaScript from Apple Events in your browser.", offersBrowserSetup: true)
+    case "reload": throw DeckError("Reload YouTube Music after enabling the extension.")
+    case "expired": throw DeckError("Command expired. Try again.")
     case "unavailable": throw DeckError("This control isn’t available. Start a song in YouTube Music first.")
-    case "ok" where self != .browsePage: return []
-    default: break
+    case "unseekable": throw DeckError("No seekable song. Check for a live stream or ad.")
+    case "changed": throw DeckError("The song changed. Try seeking again.")
+    default: return reply
     }
-    guard self == .browsePage, player.isBrowser, reply.utf8.count <= 1_000_000,
-      let rows = try? JSONDecoder().decode([[String]].self, from: Data(reply.utf8))
-    else { throw DeckError("The player didn’t complete the request. Check the selected player and try again.") }
+  }
+
+  static func readPosition(_ output: String, player: DeckPlayer) throws -> DeckPosition {
+    let reply = try DeckCommand.position.checked(output)
+    guard let time = DeckPosition(reply, player: player) else { throw DeckError("No song timing available.") }
+    return time
+  }
+
+  func interpret(_ output: String, player: DeckPlayer) throws -> [DeckBookmark] {
+    let reply = try checked(output)
+    if reply == "ok", self != .browsePage { return [] }
+    guard self == .browsePage, player.isBrowser else {
+      throw DeckError("The player didn’t complete the request. Check the selected player and try again.")
+    }
+    guard reply.utf8.count <= 1_000_000,
+      let rows = try? JSONSerialization.jsonObject(with: Data(reply.utf8)) as? [Any]
+    else { throw DeckError("Can’t read playlist links. Refresh YouTube Music and choose Read tab again.") }
     var seen = Set<String>()
     return rows.prefix(250).compactMap { row in
-      guard row.count == 2, let item = DeckBookmark(row[0], row[1], for: .youtube), seen.insert(item.id).inserted else { return nil }
+      guard let row = row as? [String], row.count == 2, let item = DeckBookmark(row[0], row[1], for: .youtube), seen.insert(item.id).inserted else { return nil }
       return item
     }
   }
@@ -142,19 +164,58 @@ struct DeckTarget: Equatable {
 
   @MainActor
   func perform(_ command: DeckCommand, session: DeckSession, side: DeckSide) async throws -> [DeckBookmark] {
+    let result = try await run(command, session: session, side: side)
+    return try command.interpret(result, player: player)
+  }
+
+  @MainActor
+  func position(session: DeckSession, side: DeckSide) async throws -> DeckPosition {
+    let result = try await run(.position, session: session, side: side)
+    return try DeckCommand.readPosition(result, player: player)
+  }
+
+  @MainActor
+  func queue(session: DeckSession, side: DeckSide) async throws -> [DeckQueueItem] {
+    if player.isBrowser, session.browsers.enabled(player) {
+      _ = try application(session: session, side: side)
+      let result = try await session.browsers.request(player) { DeckBrowserRequest("queue", id: $0) }
+      guard DeckTarget(session, side) == self else { throw CancellationError() }
+      return try DeckBrowserData.queue(result)
+    }
+    guard player == .spotify else { throw DeckError("Pair the YouTube Music extension to view its queue.") }
+    let pid = try application(session: session, side: side).processIdentifier
+    let items = try await DeckSpotifyQueue.readAsync(pid: pid)
+    _ = try application(session: session, side: side)
+    return items
+  }
+
+  @MainActor
+  private func application(session: DeckSession, side: DeckSide) throws -> NSRunningApplication {
+    try Task.checkCancellation()
     guard DeckTarget(session, side) == self,
       RuntimeProcessIdentity.processLifetime(pid: source.lifetime.pid) == source.lifetime,
       let app = NSRunningApplication(processIdentifier: source.lifetime.pid), app.bundleIdentifier == player.rawValue,
       NSRunningApplication.runningApplications(withBundleIdentifier: player.rawValue).count == 1
     else { throw DeckError("The selected player changed. Check the deck before trying again.") }
+    return app
+  }
+
+  @MainActor
+  private func run(_ command: DeckCommand, session: DeckSession, side: DeckSide) async throws -> String {
+    let app = try application(session: session, side: side)
     if case .open(let link) = command, link.service == .spotify, service == .spotify, link.kind == .playlist,
       let destination = URL(string: link.id), let bundle = app.bundleURL
     {
       _ = try await NSWorkspace.shared.open([destination], withApplicationAt: bundle, configuration: .init())
-      return []
+      return "ok"
     }
-    let result = try await DeckMetadata.run(command.script(for: player))
+    let result: String
+    if session.browsers.enabled(player) {
+      result = try await session.browsers.request(player) { try DeckBrowserRequest(command, id: $0) }
+    } else {
+      result = try await DeckMetadata.run(command.script(for: player))
+    }
     guard DeckTarget(session, side) == self else { throw CancellationError() }
-    return try command.interpret(result, player: player)
+    return result
   }
 }

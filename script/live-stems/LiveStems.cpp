@@ -256,8 +256,9 @@ struct Pipeline {
     if (delay && now - last > std::chrono::milliseconds(250)) reset();
     last = now;
     // A callback is a burst, not a series of independently spaced hops.
-    // Allow for both the burst and the 48 kHz conversion lookahead.
-    const size_t needed = (frames + hop - 1) / hop + 4 + (rateHz == 48000 ? 2 : 0);
+    // Six hops cover model and cleanup lookahead plus scheduler jitter
+    // on two active workers. Conversion needs two additional hops.
+    const size_t needed = (frames + hop - 1) / hop + 6 + (rateHz == 48000 ? 2 : 0);
     if (delay && needed > delay) reset();
     if (!delay) {
       delay = std::min(capacity - 1, needed);
